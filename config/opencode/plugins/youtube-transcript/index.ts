@@ -38,6 +38,9 @@ const POLL_MS = 3000
 // Strata with the model's API key. `options.summaryModel` only selects which
 // model that endpoint should ask for; the default is the one it serves.
 const DEFAULT_SUMMARY_WORDS = 400
+// The session backend has no server-side cap, so keep a long lecture from
+// overflowing the model's window (60k chars is ~15k tokens).
+const SESSION_SUMMARY_MAX_CHARS = 60000
 // Only YouTube. The service accepts a URL and hands it to yt-dlp; allowing
 // arbitrary hosts would turn it into an SSRF proxy for this machine's tailnet.
 const YOUTUBE_HOSTS = new Set([
@@ -295,8 +298,10 @@ export default {
               }
               await context.progress({ status: "summarizing with the session model" })
               try {
+                const excerpt = transcript.slice(0, SESSION_SUMMARY_MAX_CHARS)
+                truncatedForModel = transcript.length > SESSION_SUMMARY_MAX_CHARS
                 const out = await generate.text({
-                  prompt: buildSummaryPrompt(transcript, words, nonce),
+                  prompt: buildSummaryPrompt(excerpt, words, nonce),
                 })
                 summary = (out.text ?? "").trim()
                 if (!summary) throw new Error("the model returned an empty summary")
