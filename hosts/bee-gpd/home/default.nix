@@ -86,6 +86,46 @@ in {
         source = ../../../config/waybar/kvm-switch.sh;
         executable = true;
       };
+      # Slash commands that pin how the transcript tool is used, so the choice
+      # between "transcript", "local summary" and "session summary" is a
+      # keystroke rather than something the model has to infer from prose.
+      "opencode/commands/yt-transcribe.md".text = ''
+        ---
+        description: Transcribe a YouTube link, no summary
+        ---
+        Call the youtube_transcript tool once with url = "$ARGUMENTS", summary = false, max_chars = 20000.
+
+        Then print the transcript block exactly as returned, including its markers. Do not
+        summarise it, do not paraphrase it, and do not add commentary before or after.
+      '';
+      "opencode/commands/yt-summary-local.md".text = ''
+        ---
+        description: Summarise a YouTube link with the local GPU model
+        ---
+        Call the youtube_transcript tool once with:
+        - url = "$ARGUMENTS"
+        - summary = true
+        - summary_backend = "local"
+        - summary_words = 300
+
+        Print the summary it returned: the "summary by" line and the text between the markers.
+        Do not write your own summary on top of it.
+      '';
+      "opencode/commands/yt-summary-cloud.md".text = ''
+        ---
+        description: Summarise a YouTube link with this session's model
+        ---
+        Call the youtube_transcript tool once with:
+        - url = "$ARGUMENTS"
+        - summary = true
+        - summary_backend = "session"
+        - summary_words = 300
+
+        This sends the transcript to whichever model this conversation uses, so say so in one
+        line before the summary. Then print the summary it returned: the "summary by" line and
+        the text between the markers. Do not write your own summary on top of it.
+      '';
+
       "opencode/opencode.json".text = builtins.toJSON {
         "$schema" = "https://opencode.ai/config.json";
         plugins = [
