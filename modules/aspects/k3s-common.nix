@@ -137,6 +137,17 @@
         name = "iqn.2016-04.com.open-iscsi:${config.networking.hostName}";
       };
 
+      # The openiscsi module enables both iscsid.service and iscsid.socket. The
+      # socket is redundant (the service is wanted by multi-user.target on its
+      # own) and its start races the already-running daemon during activation:
+      #   iscsid.socket: Socket service iscsid.service already active, refusing
+      #   iscsid.socket: Failed to listen on Open-iSCSI iscsid Socket
+      # deploy-rs treats that failed unit as a failed activation and rolls the
+      # whole node back, so every agent deploy aborted while the control plane
+      # (which does not run openiscsi) succeeded. Drop the socket.
+      systemd.sockets.iscsid.enable = lib.mkForce false;
+      systemd.sockets.iscsid.wantedBy = lib.mkForce [];
+
       # Longhorn expects `iscsiadm` on the host PATH.
       system.activationScripts.longhorn-iscsiadm = ''
         mkdir -p /usr/bin
