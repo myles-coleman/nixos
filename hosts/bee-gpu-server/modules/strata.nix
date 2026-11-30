@@ -38,6 +38,16 @@
   #   /data/models → /data/Strata-data migration skips a bind mount, so the
   #   68 GB is never touched or moved.
   #
+  #   MODEL_PATH must name the *folder that holds the shards*, not the store
+  #   root: the entrypoint only accepts model files directly inside the named
+  #   directory (`has no .gguf ... directly in it`, entrypoint.sh:207) and exits
+  #   2 with "Set MODEL_PATH=/data/models/IQ2_XS" otherwise. This store keeps
+  #   every model in its own subfolder (`IQ2_XS/`, `orca-iq3_xxs/`, ...), so the
+  #   value is derived from `modelQuant` and stays correct across a quant swap
+  #   as long as the folder is named after the quant — which is this store's
+  #   convention. Observed on 2026-11-29: MODEL_PATH=/data/models failed the
+  #   first start exactly this way, and nothing was downloaded.
+  #
   #   dataDir — everything the engine generates for itself: `state/` (presets,
   #   tuning, and the served API key), `Strata-data/` (prepared pack, drafter,
   #   and any models it downloads), `install/` (run settings, logs) and `home/`.
@@ -130,7 +140,7 @@ in {
     environment = {
       FAMILY = modelFamily;
       MODEL = modelQuant;
-      MODEL_PATH = "/data/models";
+      MODEL_PATH = "/data/models/${modelQuant}";
       CONTEXT = "100000";
       # The AMD backend has no GPU image encoder; the sandbox does not need vision.
       VISION = "no";
@@ -171,6 +181,14 @@ in {
       # plan completed and wrote its scratch state. The runtime start is the
       # remaining check; if it fails, dropping this line is the documented
       # fallback and the spec-23 regression is the cost.
+      #
+      # Expected noise, NOT a failure: the v0.2.22 entrypoint's `phase()` writes
+      # a progress string to the root-owned /run/strata-phase, so as uid 1000 it
+      # logs `cannot create /run/strata-phase: Permission denied` on every
+      # start. That write is `2>/dev/null || true`, and nothing in the image
+      # reads the file (entrypoint.sh:48/55, no readers), so the start proceeds.
+      # Do not read this line as the uid-1000 regression; the real cause of a
+      # failed start is the `[X]` line that follows it.
       "--user=${toString runtimeUid}:${toString runtimeGid}"
       # `--ipc=host` is deliberately NOT used. A private IPC namespace is the
       # default; 2 GiB of /dev/shm covers HIP's buffers and is far above the
