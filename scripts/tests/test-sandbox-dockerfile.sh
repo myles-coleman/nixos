@@ -62,7 +62,7 @@ TOOLS=(git curl jq alejandra statix deadnix kustomize helm kubeconform yamllint)
 
 # Expected pins — the single source of truth for this test.
 declare -A PINS=(
-  [OPENCODE_VERSION]="2.0.23"
+  [OPENCODE_VERSION]="2.4.3"
   [ALEJANDRA_VERSION]="4.1.0"
   [STATIX_VERSION]="0.5.8"
   [DEADNIX_VERSION]="1.3.2"

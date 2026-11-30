@@ -17,7 +17,7 @@ and the Nix daemon socket. Neither is possible in a Kubernetes pod, so:
 - **Do not try to install packages.** The image ships the pinned toolchain:
   - For edit/lint/format: `git`, `curl`, `jq`, `alejandra`, `statix`, `deadnix`,
     `yamllint`, `ripgrep`, `coreutils`, `bash`, `tar`, `unzip`, `python3`,
-    `ca-certificates`, and OpenCode v2.0.23.
+    `ca-certificates`, and OpenCode v2.4.3.
   - For the cluster repo: `kustomize`, `helm`, `kubeconform`.
 - **Edit files.** The operator (or CI) builds, tests, and deploys.
 
