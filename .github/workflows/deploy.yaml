@@ -25,7 +25,11 @@ permissions:
 
 concurrency:
   group: deploy-production
-  cancel-in-progress: false
+  # A run that is waiting on the `production` gate used to hold this group and
+  # block every later deploy with zero jobs (it wedged the queue for three days
+  # in Nov 2026). A newer run now supersedes a waiting one; deploys are serial
+  # and the newest commit is the state we want anyway.
+  cancel-in-progress: true
 
 jobs:
   plan:
