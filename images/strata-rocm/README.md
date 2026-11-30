@@ -1,11 +1,24 @@
-# `images/strata-rocm/` — authored Strata ROCm image
+# `images/strata-rocm/` — RETIRED (superseded 2026-11-29)
 
-This directory holds the authored Dockerfile for the Strata inference engine on
-`bee-gpu-server`'s AMD Radeon RX 7900 XTX (gfx1100). It is the image that replaces
-the `qwen-177b` llama.cpp container as the fleet's single model backend (spec 20,
-Unit 1).
+> **Do not build from this directory.** Upstream has shipped a first-party ROCm
+> image since v0.2.1 (`ghcr.io/niko1221/strata:*-rocm-gfx110x`), and gfx1100 is
+> now a maintainer-tested target. `hosts/bee-gpu-server/modules/strata.nix`
+> pins `0.2.22-rocm-gfx110x` by digest and no longer uses anything here.
+>
+> Two further reasons not to resurrect it: upstream **deleted the `setup.py` /
+> `build_engine_hip` build path** this Dockerfile copies (v0.2.16), and PR #1486
+> — the source of the vendored `Dockerfile.rocm-stable` recipe — was **closed
+> unmerged** on 2026-10-19.
+>
+> If a self-built image is ever wanted again, the current recipe is
+> `tools/packaging/build_hip_linux.sh` (`VARIANT=rx7900`) or
+> `tools/docker/build.sh --flavor hip --engine <rx7900 package>` in the upstream
+> checkout — not this file.
+>
+> Kept for provenance: what the bespoke build was and why it existed. Everything
+> below describes the v0.1.x era and is historical.
 
-## Why an authored image
+## Why an authored image (historical)
 
 - Upstream `Niko1221/Strata` ships a **CUDA-only** `Dockerfile` and a CUDA-only
   `flake.nix`; there is **no first-party ROCm image**.
