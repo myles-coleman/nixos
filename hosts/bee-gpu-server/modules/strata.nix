@@ -28,13 +28,30 @@
   #
   #   modelsDir — the GGUF weights only. It is the user's single model store,
   #   shared with every other engine on this host, owned by `bee` and world
-  #   readable so the files can be inspected without sudo. Mounted at
-  #   /data/models, so Strata's internal paths (`/data/models/<MODEL>`) are
-  #   unchanged and no config regeneration is needed.
+  #   readable so the files can be inspected without sudo. Mounted read-only at
+  #   /data/models; the entrypoint is told about it with `MODEL_PATH` because
+  #   since v0.2 the engine's own copy lives in /data/Strata-data/models and it
+  #   does not look in /data/models at all. Without MODEL_PATH the start REFUSES
+  #   (by design: otherwise it would re-download 68 GB) and `ALLOW_DOWNLOAD=1`
+  #   would be the wrong fix. Verified against the v0.2.22 entrypoint: the
+  #   legacy-layout guard returns early when MODEL_PATH is set, and the
+  #   /data/models → /data/Strata-data migration skips a bind mount, so the
+  #   68 GB is never touched or moved.
   #
-  #   dataDir — everything the engine generates for itself: `config/` (which
-  #   holds the served API key in clear text), `packs/` (tokenizer, dense and
-  #   expert index), `mtp/`, and logs. Root-only 0700, out of the user's home.
+  #   MODEL_PATH must name the *folder that holds the shards*, not the store
+  #   root: the entrypoint only accepts model files directly inside the named
+  #   directory (`has no .gguf ... directly in it`, entrypoint.sh:207) and exits
+  #   2 with "Set MODEL_PATH=/data/models/IQ2_XS" otherwise. This store keeps
+  #   every model in its own subfolder (`IQ2_XS/`, `orca-iq3_xxs/`, ...), so the
+  #   value is derived from `modelQuant` and stays correct across a quant swap
+  #   as long as the folder is named after the quant — which is this store's
+  #   convention. Observed on 2026-11-29: MODEL_PATH=/data/models failed the
+  #   first start exactly this way, and nothing was downloaded.
+  #
+  #   dataDir — everything the engine generates for itself: `state/` (presets,
+  #   tuning, and the served API key), `Strata-data/` (prepared pack, drafter,
+  #   and any models it downloads), `install/` (run settings, logs) and `home/`.
+  #   Root-only 0700, out of the user's home.
   #
   # Both are on the NVMe; a model swap is a directory rename inside modelsDir,
   # never a re-download.
@@ -49,36 +66,42 @@
   runtimeUid = 1000;
   runtimeGid = config.users.groups.render.gid;
 
-  # Digest-pinned PUBLIC GHCR image (built from ./images/strata-rocm/Dockerfile),
-  # so no pull credential is needed on the host.
+  # Digest-pinned FIRST-PARTY image, so no pull credential is needed on the host.
   #
-  # Built from Strata tag v0.1.45 (commit 477ac13) with HIP_ARCHITECTURES=gfx1100;
-  # engine/BUILD.json inside the image reads source=local-hip, backend=hip.
+  # Upstream now ships the ROCm build itself (`rocm-gfx110x`), so
+  # ./images/strata-rocm/ is retired: it existed only because there was no
+  # first-party ROCm image, and upstream deleted the `setup.py` build path it
+  # copied at v0.2.16. Upstream PR #1486 (the recipe's source) was closed
+  # unmerged, so the authored Dockerfile is dead weight, not a fallback.
   #
-  # Rebuilt for spec 23 (nixos#63): the image now carries the `strata` runtime
-  # user (uid 1000) and owns /opt/strata as that uid, so the entrypoint's config
-  # link works without root. Same upstream commit and engine; the ROCm pairing is
-  # unchanged.
-  image = "ghcr.io/myles-coleman/strata-rocm@sha256:fe278ebdf547f53e15f7c55c49a9a245d840a779261ff4c08bec26fb49653a1d";
+  # Pinned to v0.2.22 because it is the newest tag with a *published* ROCm image:
+  # v0.2.23 exists as a tag (2026-11-27) but `0.2.23-rocm-gfx110x` is not in GHCR
+  # (verified with `docker manifest inspect`). Move to 0.2.23 for the DFlash 2
+  # drafter on RDNA3 + `--model-path`/`--turbo` once that image is published.
+  #
+  # gfx1100 is maintainer-tested in this image, and its `rx7900` engine package
+  # bundles ROCm 7.10.0a20251120 — the same pair the authored image pinned, so
+  # the hipBLASLt/wheel risk is unchanged. `ldconfig -p` inside the image has
+  # libatomic.so.1 (required by the Linux AMD engines since v0.2.15).
+  #
+  # Rollback: the previous image (Strata v0.1.45, self-built) is
+  #   ghcr.io/myles-coleman/strata-rocm@sha256:fe278ebdf547f53e15f7c55c49a9a245d840a779261ff4c08bec26fb49653a1d
+  # It reads the OLD layout (/data/{models,packs,mtp}), so a rollback also moves
+  # the prepared pack and drafter back out of /data/Strata-data. Nothing is lost
+  # if you skip that: the weights are the user's bind mount and are never moved,
+  # and the pack/drafter regenerate. Budget a slow first start, not a download.
+  image = "ghcr.io/niko1221/strata:0.2.22-rocm-gfx110x@sha256:1ac7136d88761c1c0ff9dc1234649a9460a086d459bb6ad6ed768266ce967eec";
 
   apiKeySecret = "strata_api_key";
-
-  # Rotates the key in the engine's OWN config files. Kept as a real file (not a
-  # shell heredoc) because alejandra re-indents heredoc bodies inside Nix
-  # strings, which breaks both the `PY` terminator and Python's indentation.
-  rotateKeyScript = pkgs.writeText "strata-rotate-key.py" ''
-    import glob, json, sys
-
-    key = sys.argv[1]
-    for path in glob.glob("${dataDir}/config/*.json"):
-        with open(path) as fh:
-            cfg = json.load(fh)
-        if cfg.get("api_key") != key:
-            cfg["api_key"] = key
-            with open(path, "w") as fh:
-                json.dump(cfg, fh, indent=2)
-            print(f"rotated api_key in {path}")
-  '';
+  # Key rotation uses the engine's SUPPORTED path: the entrypoint always passes
+  # `--api-key-env STRATA_LAUNCH_KEY` together with `--save-preset`, so the key
+  # in the environment file replaces the one saved in the preset on every start.
+  #
+  # The v0.1.x approach — rewriting `api_key` inside `${dataDir}/config/*.json` —
+  # is deliberately gone: v0.2 keeps presets under `${dataDir}/Strata-data` and
+  # does not read that file, so the old rotator would have reported success while
+  # the server kept serving the previous key. That is the same silent-rotation
+  # failure observed on 2026-11-01, one layout ago.
 in {
   # The host's containers run on Docker. This must be set explicitly: the
   # oci-containers default is `podman` for stateVersion >= 22.05, which names the
@@ -108,21 +131,28 @@ in {
     # Model settings. `MODEL` is the swappable quant value; `API_KEY` is NOT set
     # here (it would land in the Nix store and in `docker run --env` argv) — it is
     # injected via the environment file rendered in `strata-env` below.
+    #
+    # Renamed/dropped since v0.1.45 (all evidenced in the v0.2.22 entrypoint, not
+    # assumed): `HOST` and `LOW_RAM` are old-image settings the entrypoint now
+    # ignores with a warning, so they are gone rather than left to warn. The
+    # port and bind address are the entrypoint's business (`--access lan`).
+    # `MODEL_PATH` is load-bearing (see modelsDir above).
     environment = {
       FAMILY = modelFamily;
       MODEL = modelQuant;
+      MODEL_PATH = "/data/models/${modelQuant}";
       CONTEXT = "100000";
       # The AMD backend has no GPU image encoder; the sandbox does not need vision.
       VISION = "no";
       KV = "int8";
       GPU = "0";
-      LOW_RAM = "auto";
-      HOST = "0.0.0.0";
       PORT = "8080";
       # Keep KDE Plasma (which shares the 7900 XTX) from being OOM-killed by the
-      # expert cache. Strata's documented AMD-desktop fix; the default reserve is
-      # 700 MiB. Confirm the entrypoint consumes this env var (Phase 3).
-      VRAM_RESERVE_MIB = "3072";
+      # expert cache. `VRAM_RESERVE_MIB` is a v0.1.x variable: the v0.2 entrypoint
+      # neither reads it nor lists it as ignored, so it is passed through the
+      # supported advanced-settings path instead. Verified accepted by
+      # `strata launch --plan`, which echoed `--set vram-reserve-mib=3072`.
+      STRATA_SET = "vram_reserve_mib=3072";
     };
 
     # The API key arrives as `API_KEY=<secret>` from a root-only file rendered at
@@ -131,8 +161,8 @@ in {
     environmentFiles = ["/run/strata/strata.env"];
 
     extraOptions = [
-      # The flags the host's existing llama.cpp container already proves work on
-      # this card.
+      # Device passthrough for this card (gfx1100), the same pair the v0.1.x
+      # container used on the same host.
       "--device=/dev/kfd"
       "--device=/dev/dri/renderD128"
       # Numeric GIDs, not names: Docker resolves `--group-add <name>` against the
@@ -143,12 +173,22 @@ in {
       # container is non-root (spec 23).
       "--group-add=${toString config.users.groups.video.gid}"
       "--group-add=${toString config.users.groups.render.gid}"
-      # Non-root (spec 23, nixos#63). The image owns /opt/strata as this uid, so
-      # the entrypoint's `ln -sfn` and `cp -f` of the model's config link succeed,
-      # while the engine itself stays root-owned in the image. A quant swap still
-      # works: the directory is writable for any `strata-<tag>.json`, so no
-      # rebuild is needed to change models. The earlier attempt failed because
-      # /opt/strata was root-owned; see images/strata-rocm/Dockerfile.
+      # Non-root (spec 23, nixos#63). Unchanged from the v0.1.x image, but the
+      # reason is now different: the first-party image runs as root by default
+      # ("GPU device files, page-locked memory", docs/DOCKER.md), and everything
+      # it writes lives under /data, which this uid owns. Verified with
+      # `strata launch --plan` as 1000:303 against the real model store — the
+      # plan completed and wrote its scratch state. The runtime start is the
+      # remaining check; if it fails, dropping this line is the documented
+      # fallback and the spec-23 regression is the cost.
+      #
+      # Expected noise, NOT a failure: the v0.2.22 entrypoint's `phase()` writes
+      # a progress string to the root-owned /run/strata-phase, so as uid 1000 it
+      # logs `cannot create /run/strata-phase: Permission denied` on every
+      # start. That write is `2>/dev/null || true`, and nothing in the image
+      # reads the file (entrypoint.sh:48/55, no readers), so the start proceeds.
+      # Do not read this line as the uid-1000 regression; the real cause of a
+      # failed start is the `[X]` line that follows it.
       "--user=${toString runtimeUid}:${toString runtimeGid}"
       # `--ipc=host` is deliberately NOT used. A private IPC namespace is the
       # default; 2 GiB of /dev/shm covers HIP's buffers and is far above the
@@ -199,12 +239,6 @@ in {
       umask 077
       key="$(cat ${config.sops.secrets.${apiKeySecret}.path})"
       printf 'API_KEY=%s\n' "$key" > /run/strata/strata.env
-
-      # The engine persists its own config under ${dataDir}/config and takes the
-      # key from THERE at startup — the env file alone does not rotate it, because
-      # the entrypoint keeps an existing config. Without this, a sops rotation
-      # silently keeps serving the OLD key (observed 2026-11-01).
-      ${pkgs.python3}/bin/python3 ${rotateKeyScript} "$key"
     '';
   };
 
