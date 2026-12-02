@@ -17,9 +17,10 @@ each with its own subnet, gateway and DHCP scope: `br-homelab` `10.0.0.0/24`
 egresses **direct to the WAN**; inter-segment traffic is denied by default with
 a small allow matrix. The management port `enp6s0` is `192.168.200.1/24`, is
 never advertised to the tailnet, and is the break-glass path. DNS is Pi-hole →
-recursive Unbound out the WAN. `wg0` (a single pinned Mullvad relay) carries
-**only** tailnet exit-node clients (`tag:media-egress`: qBittorrent, Prowlarr),
-which fail closed when the tunnel is down.
+Unbound, which forwards to Mullvad's in-tunnel resolver (`10.64.0.1`) over `wg0`
+with full recursion as its fallback. `wg0` (a single pinned Mullvad relay) also
+carries the tailnet exit-node clients (`tag:media-egress`: qBittorrent,
+Prowlarr), which fail closed when the tunnel is down.
 
 ## Segment matrix
 
@@ -91,8 +92,8 @@ internet):
 ssh bee@192.168.200.1
 ```
 
-Never deploy a network-shape change (bridges, `br-wifi`/hostapd, `br-lan`
-retirement) over the WiFi or LAN link it is reconfiguring. Keep the previous
+Never deploy a network-shape change (bridges, `br-wifi`/hostapd, segment
+assignment) over the WiFi or LAN link it is reconfiguring. Keep the previous
 generation.
 
 Build-only check that never touches the Vault:
@@ -115,11 +116,12 @@ ip link show master br-gaming                # [enp5s0]
 ip link show master br-ai                    # [enp3s0]
 ip link show master br-wifi                  # [wlp7s0]
 ip -br addr show enp2s0                      # [no address: spare port is inert]
-ip rule                                      # [to 10.0.0.0/24, 10.20.0.0/24, 10.30.0.0/24,
+ip rule                                      # [32759: to 10.64.0.1 uidrange unbound lookup 100,
+                                             #  then to 10.0.0.0/24, 10.20.0.0/24, 10.30.0.0/24,
                                              #  10.50.0.0/24, 192.168.200.0/24 lookup main,
                                              #  then iif tailscale0 lookup 100]
-ip route show table 100                      # [default dev wg0; 100.64.0.0/10 dev tailscale0;
-                                             #  blackhole default metric 1000]
+ip route show table 100                      # [default dev wg0; unreachable default metric 1000;
+                                             #  100.64.0.0/10 dev tailscale0]
 ip route get 8.8.8.8 from 10.0.0.50 iif br-homelab   # [via enp1s0, NOT wg0]
 ```
 
@@ -129,14 +131,17 @@ ip route get 8.8.8.8 from 10.0.0.50 iif br-homelab   # [via enp1s0, NOT wg0]
 networkctl status br-gaming                  # [DHCPServer active, leases]
 ss -lunp | grep ':67'                        # [nothing: Pi-hole DHCP is off]
 dig +short example.com @10.0.0.1             # [an address]
-dig +short example.com @127.0.0.1 -p 5335    # [an address: recursive Unbound]
-sudo journalctl -u unbound | tail            # [recursion, not a forwarder]
+dig +short example.com @127.0.0.1 -p 5335    # [an address: Unbound, via the wg0 forwarder]
+sudo journalctl -u unbound | tail            # [forwarder to 10.64.0.1, not raw recursion]
 ```
 
-DNS must keep working with the tunnel down:
+DNS must keep working with the tunnel down. The forwarder fails instantly because
+table 100 carries an `unreachable` default at metric 1000, so `forward-first`
+falls back to full recursion inside the same query:
 
 ```bash
 sudo ip link set wg0 down
+dig +short example.com @127.0.0.1 -p 5335    # [still resolves: recursive fallback]
 dig +short example.com @10.0.0.1             # [still resolves]
 sudo ip link set wg0 up
 ```
@@ -238,14 +243,47 @@ git grep -n "tskey-\|REPLACE_WITH\|BEGIN PRIVATE"   # [no real secrets committed
 
 1. Reach the Vault over `enp6s0` (`192.168.200.1`) — the management port is
    unconditionally accepted. The tailnet control plane also stays reachable
-   unless the box is down.
-2. `nixos-rebuild list-generations`; `sudo nixos-rebuild switch --rollback`
-   restores the previous generation.
-3. If the network shape is wrong, the previous generation restores the previous
-   bridges/addresses; the management link is unaffected because `enp6s0` is
-   configured by every generation.
-4. Re-run the verification set before considering the rollback complete.
-5. Deep fallback: GRUB generation 50 (NixOS 25.05, kernel 6.12).
+   unless the box is down. From `bee-gpd`, if `ssh bee@192.168.200.1` hangs,
+   tailscaled is hijacking `192.168.200.0/24` into table 52 (it does while the
+   laptop uses the Vault as its exit node); `hosts/bee-gpd/modules/networking.nix`
+   installs a rule at priority 5260 that keeps the subnet on the cable.
+2. `sudo nixos-rebuild list-generations`; pick the last good generation `N` and
+   activate it with its own script:
+   `sudo /nix/var/nix/profiles/system-N-link/bin/switch-to-configuration switch`
+3. Repoint the profile, or a reboot returns to the failed generation:
+   `sudo nix-env -p /nix/var/nix/profiles/system --set /nix/var/nix/profiles/system-N-link`
+   (this creates a new generation that reuses generation `N`'s closure — call it `M`).
+4. Regenerate the bootloader from `M`:
+   `sudo /nix/var/nix/profiles/system-M-link/bin/switch-to-configuration boot`
+   The failed switch already rewrote `grub.cfg` with the failed generation first, so
+   without this step the menu's default entry is the one that just failed.
+5. `systemctl reset-failed` for the unit(s) that aborted the switch.
+6. Re-run the verification set before considering the rollback complete.
+7. Deep fallback: GRUB generation 50 (NixOS 25.05, kernel 6.12).
+
+`sudo nixos-rebuild switch --rollback` does **not** work on this host: it needs
+`<nixos-config>` in `NIX_PATH`, and the Vault is flake-only, so it dies with
+`error: file 'nixos-config' was not found in the Nix search path`. Use steps 2-3.
+
+### What a failed activation actually looks like
+
+Rehearsed 2026-12-01 over the management cable (spec 29, task 2.23) with one
+unit hard-wired to fail. Measured:
+
+- `switch-to-configuration` exits 4 and prints `warning: the following units
+  failed: <unit>`; `nixos-rebuild` stops there and reports the non-zero status.
+- **`/run/current-system` moves to the failed generation anyway.** Recovery is
+  not optional — the box is running the new system's units, some old ones, and
+  the new one has a failed unit in it.
+- The management link and the tailnet were untouched: `enp6s0` is not a bridge
+  port, and the failure never reached the network units. Ping and `ssh` over
+  the cable kept working for the whole drill, which is the property the port
+  exists for.
+- The failed generation is still *bootable* (the bad unit just fails), so after
+  a reboot the same steps 2-4 still recover it — but the failed switch already
+  rewrote `grub.cfg` with the failed generation first, so step 4 (regenerate
+  the bootloader from the recovered generation) is what stops the next reboot
+  coming straight back to it.
 
 Automatic rollback is intentionally not implemented: a rollback to a generation
 that predates the kill switch could restore plain-WAN egress for exit-node
@@ -256,12 +294,17 @@ clients.
 - **WAN**: DHCP from the CODA56 (Xfinity). The old static `10.0.0.227/24` is
   history. `192.168.100.2/24` is an alias on `enp1s0` for the modem GUI at
   `https://192.168.100.1` (source-restricted, HTTPS only).
-- **DNS**: Unbound resolves by full recursion from the root servers out the WAN
-  (spec 29, Unit 1). Pi-hole's only upstream is `127.0.0.1#5335`. The old
-  forwarder `10.64.0.1` and its table-100 policy rule are gone; if recursion
-  ever breaks, restore the `forward-zone` and the `{ User = "unbound"; Table =
-  100; }` rule. Accepted trade-off: the ISP sees the queries. DNSSEC validation
-  stays on, so a hijacked answer is SERVFAIL.
+- **DNS**: Unbound forwards to Mullvad's in-tunnel resolver (`10.64.0.1`) over
+  `wg0`, with `forward-first: yes` so a tunnel outage falls back to full
+  recursion out the WAN instead of losing DNS for the house. The forwarder is
+  pinned to `10.64.0.1` by a `uidrange` rule (priority 32759) into table 100; a
+  bare user rule also captured the recursive fallback and sent it into the
+  blackhole (PR #146). Table 100's fail-closed default is `unreachable` at
+  metric 1000 on the WAN network, not a blackhole on `wg0`: networkd drops a
+  network's routes with its link, and `unreachable` makes the forwarder fail
+  instantly rather than stalling. Pi-hole's only upstream is `127.0.0.1#5335`.
+  DNSSEC validation stays on, so a hijacked answer is SERVFAIL. Accepted
+  trade-off: the fallback path exposes query names to the ISP.
 - **DHCP**: systemd-networkd is the only DHCP server, one scope per bridge.
   Pi-hole `dhcp.active=false` is explicit because Pi-hole v6 persists
   `FTLCONF_*` values into `pihole.toml`; removing the env var does not revert
@@ -269,7 +312,7 @@ clients.
 - **Policy routing**: each bridge installs `to <subnet> lookup main`; the WAN
   network installs `iif tailscale0 lookup 100`. Order matters: tailnet-to-LAN
   must resolve through `main`, while internet-bound tailnet traffic falls into
-  table 100 (`wg0` + blackhole). `ManageForeignRoutingPolicyRules=no` keeps
+  table 100 (`wg0` + an `unreachable` default at metric 1000). `ManageForeignRoutingPolicyRules=no` keeps
   networkd from deleting Tailscale's own 5210-5270 fwmark rules and table 52.
 - **Bridge netfilter**: `br_netfilter` is forced off
   (`bridge-netfilter-off.service`) because Docker loads it and it would feed
@@ -283,8 +326,13 @@ clients.
 - **Tailscale flags**: `extraUpFlags` only apply on a fresh login; the same
   flags are re-applied on every boot via `extraSetFlags`. The advertise list is
   generated from the segment matrix, so changing a subnet changes the routes.
-- **Mullvad**: one pinned relay, one device. Changing `mullvadEndpoint` is a
-  one-line edit; rotate the key when changing locations for privacy.
+- **Mullvad**: one pinned relay, one device. `mullvadEndpoint` is the
+  authoritative relay; it is currently `us-sea-wg-001` (`138.199.43.91`).
+  Changing it is a one-line edit; rotate the key when changing locations for
+  privacy. A relay can stay *up* and still stop forwarding — `ca-van-wg-201`
+  did exactly that with a healthy handshake — so `wg0-watchdog` probes
+  `ping -I wg0 1.1.1.1` rather than the handshake age alone. Treat a watchdog
+  alert as "pick another relay", not "wait it out".
   `tailscaled` runs `--netfilter-mode=off`: the Vault owns all forwarding.
 - **App-only features**: DAITA, multihop, quantum-resistant tunnels and
   obfuscation are userspace-client features and are not available here.
