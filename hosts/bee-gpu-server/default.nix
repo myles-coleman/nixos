@@ -16,7 +16,12 @@ in {
     imports =
       [
         ./hardware-configuration.nix
-        ./modules/desktop.nix
+        # Desktop removed on purpose (2026-12-01). Plasma/KWin/kscreenlocker held
+        # ~3.4 GB of VRAM on the card that also serves Strata, and its lock screen
+        # alone was 1.1 GB. The file is kept, so restoring the desktop is one
+        # uncommented line plus a rebuild. This also drops what desktop.nix
+        # carried besides Plasma: PipeWire audio, Bluetooth, and system fonts.
+        # ./modules/desktop.nix
         ./modules/gpu.nix
         ./modules/containers.nix
         ./modules/strata.nix
@@ -103,19 +108,20 @@ in {
       bat
       python3
 
-      # KDE/Plasma applications
-      kdePackages.plasma-browser-integration
-      kdePackages.kdeconnect-kde
-      kdePackages.kate
-      kdePackages.dolphin
-      kdePackages.konsole
-      kdePackages.gwenview
-      kdePackages.ark
-      kdePackages.spectacle
-      kdePackages.okular
-      kdePackages.filelight
-      kdePackages.kcalc
-      kdePackages.partitionmanager
+      # KDE/Plasma applications — commented out with the desktop (2026-12-01);
+      # they pull the KDE closure in without a session to run them.
+      # kdePackages.plasma-browser-integration
+      # kdePackages.kdeconnect-kde
+      # kdePackages.kate
+      # kdePackages.dolphin
+      # kdePackages.konsole
+      # kdePackages.gwenview
+      # kdePackages.ark
+      # kdePackages.spectacle
+      # kdePackages.okular
+      # kdePackages.filelight
+      # kdePackages.kcalc
+      # kdePackages.partitionmanager
 
       # Misc
       remmina
