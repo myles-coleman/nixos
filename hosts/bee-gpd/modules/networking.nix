@@ -39,7 +39,12 @@
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStart = "${pkgs.iproute2}/bin/ip rule add to 192.168.200.0/24 lookup main priority 5260";
+      # Idempotent: a stale rule from an earlier activation must not turn this
+      # into a failed unit on the next boot.
+      ExecStart = "${pkgs.writeShellScript "vault-mgmt-rule-add" ''
+        ${pkgs.iproute2}/bin/ip rule del to 192.168.200.0/24 lookup main priority 5260 2>/dev/null || true
+        ${pkgs.iproute2}/bin/ip rule add to 192.168.200.0/24 lookup main priority 5260
+      ''}";
       ExecStop = "${pkgs.iproute2}/bin/ip rule del to 192.168.200.0/24 lookup main priority 5260";
     };
   };
