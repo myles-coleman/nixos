@@ -252,10 +252,14 @@ git grep -n "tskey-\|REPLACE_WITH\|BEGIN PRIVATE"   # [no real secrets committed
    `sudo /nix/var/nix/profiles/system-N-link/bin/switch-to-configuration switch`
 3. Repoint the profile, or a reboot returns to the failed generation:
    `sudo nix-env -p /nix/var/nix/profiles/system --set /nix/var/nix/profiles/system-N-link`
-   (this creates a new generation that reuses generation `N`'s closure).
-4. `systemctl reset-failed` for the unit(s) that aborted the switch.
-5. Re-run the verification set before considering the rollback complete.
-6. Deep fallback: GRUB generation 50 (NixOS 25.05, kernel 6.12).
+   (this creates a new generation that reuses generation `N`'s closure — call it `M`).
+4. Regenerate the bootloader from `M`:
+   `sudo /nix/var/nix/profiles/system-M-link/bin/switch-to-configuration boot`
+   The failed switch already rewrote `grub.cfg` with the failed generation first, so
+   without this step the menu's default entry is the one that just failed.
+5. `systemctl reset-failed` for the unit(s) that aborted the switch.
+6. Re-run the verification set before considering the rollback complete.
+7. Deep fallback: GRUB generation 50 (NixOS 25.05, kernel 6.12).
 
 `sudo nixos-rebuild switch --rollback` does **not** work on this host: it needs
 `<nixos-config>` in `NIX_PATH`, and the Vault is flake-only, so it dies with
@@ -276,8 +280,10 @@ unit hard-wired to fail. Measured:
   the cable kept working for the whole drill, which is the property the port
   exists for.
 - The failed generation is still *bootable* (the bad unit just fails), so after
-  a reboot the same steps 2-3 still recover it — but repointing the profile
-  before rebooting is what avoids coming back to a generation that failed.
+  a reboot the same steps 2-4 still recover it — but the failed switch already
+  rewrote `grub.cfg` with the failed generation first, so step 4 (regenerate
+  the bootloader from the recovered generation) is what stops the next reboot
+  coming straight back to it.
 
 Automatic rollback is intentionally not implemented: a rollback to a generation
 that predates the kill switch could restore plain-WAN egress for exit-node
