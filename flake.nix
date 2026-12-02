@@ -10,7 +10,6 @@
     # `nix flake update nixpkgs-brave` move only the browser, and keeps
     # evaluation of this flake working if the package is removed again.
     nixpkgs-brave.url = "github:NixOS/nixpkgs/nixos-unstable";
-    opencodeV2.url = "github:anomalyco/opencode/v2.0.23";
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";

@@ -19,7 +19,7 @@
     pcmanfm #file manager
     python313Packages.cmake
     mpv
-    opencodeV2 # opencode v2 (pinned flake input), replaces unstable.opencode
+    opencodeV2 # opencode v2 2.4.3 (prebuilt npm binary), replaces unstable.opencode
     ffmpeg
     redshift #blue light filter
     freecad
