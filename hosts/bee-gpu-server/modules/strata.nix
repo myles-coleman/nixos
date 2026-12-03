@@ -405,7 +405,10 @@ in {
         echo "strata-orca-pack: $gguf is missing. Put the OrcaRouter shards in ${modelsDir}/${orcaDir} first (both shards; shard 1 holds the PLE table)." >&2
         exit 1
       fi
-      exec docker run --rm --user=${toString runtimeUid}:${toString runtimeGid} \
+      # Absolute path: a systemd unit does not inherit the interactive PATH, so a
+      # bare `docker` fails here with status 127 even though it works in a shell.
+      exec ${config.virtualisation.docker.package}/bin/docker run --rm \
+        --user=${toString runtimeUid}:${toString runtimeGid} \
         -v ${dataDir}:/data -v ${modelsDir}:/data/models:ro \
         --entrypoint /opt/strata/terminal/python/bin/python3 ${image} \
         /opt/strata/terminal/tools/iq_pack.py \
