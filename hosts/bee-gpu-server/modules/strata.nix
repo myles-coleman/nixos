@@ -147,12 +147,17 @@ in {
       KV = "int8";
       GPU = "0";
       PORT = "8080";
-      # Keep KDE Plasma (which shares the 7900 XTX) from being OOM-killed by the
+      # Headroom the engine deducts before it sizes the expert cache. This was
+      # 3072 to keep Plasma (which shares the 7900 XTX) from being OOM-killed;
+      # the desktop is gone as of 2026-12-01, so the reserve only has to cover
+      # the transcriber, whose Vulkan whisper build peaks at ~733 MiB
+      # (large-v3-turbo, the default) and ~1.7 GiB (large-v3, translation). 2014
+      # leaves room for both and hands the remaining ~4.7 GB of the card to the
       # expert cache. `VRAM_RESERVE_MIB` is a v0.1.x variable: the v0.2 entrypoint
       # neither reads it nor lists it as ignored, so it is passed through the
       # supported advanced-settings path instead. Verified accepted by
-      # `strata launch --plan`, which echoed `--set vram-reserve-mib=3072`.
-      STRATA_SET = "vram_reserve_mib=3072";
+      # `strata launch --plan`, which echoed `--set vram-reserve-mib=...`.
+      STRATA_SET = "vram_reserve_mib=2014";
     };
 
     # The API key arrives as `API_KEY=<secret>` from a root-only file rendered at
