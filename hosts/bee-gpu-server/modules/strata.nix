@@ -58,6 +58,104 @@
   modelsDir = "/home/bee/models";
   dataDir = "/var/lib/strata";
 
+  # ── Which model this container serves (spec 33) ─────────────────────────────
+  #
+  # "iq2_xs" drives the v0.2 entrypoint exactly as before: environment variables
+  # → `strata launch`. "orca" bypasses that entrypoint and runs `strata serve`
+  # with a run profile, because OrcaRouter's fine-tune is not in Strata's
+  # catalog — docs/ORCA.md is explicit that there is no `--family orca` — and it
+  # needs --pack/--native/--ple-gguf.
+  #
+  # This is the single switch: change it, rebuild, deploy. Nothing on the data
+  # volume migrates in either direction, because both paths read absolute paths
+  # under /data, and the launch path's model store is a bind mount.
+  servedModel = "orca";
+  isOrca = servedModel == "orca";
+
+  # OrcaRouter Qwen3.8-Flash-Next-Uncensored IQ3_XXS, two shards, operator-managed
+  # in the model store like every other model. Shard 1 holds the PLE table, which
+  # is why --native and --ple-gguf name the SAME file (docs/ORCA.md).
+  orcaDir = "orca-iq3_xxs";
+  orcaShard1 = "Qwen3.8-Flash-Next-Uncensored-IQ3_XXS-00001-of-00002.gguf";
+  orcaPackHost = "${dataDir}/Strata-data/packs/${orcaDir}";
+  orcaPackCtr = "/data/Strata-data/packs/${orcaDir}";
+  orcaGgufCtr = "/data/models/${orcaDir}/${orcaShard1}";
+
+  # `exe` is deliberately empty here and filled at container start: the engine
+  # path inside the image carries its version
+  # (/opt/strata/components/engine/0.1.69-linux-x86_64-hip-rx7900/strata), so
+  # hardcoding it would silently break on the next image bump even though the
+  # image digest in this file is pinned.
+  #
+  # The pack must be built with `iq_pack.py --compat-bf16` first. Serving the raw
+  # GGUF instead would be silently wrong, not merely slow: for an ordinary
+  # Qwen4Exp GGUF the small non-native projections (hyperconnection, attention,
+  # PLE) are compressed by ordinary quantization and Strata's kernels read them
+  # as BF16 (docs/ORCA.md). `strata models import --plan` calls these files
+  # "unsloth UD-IQ3_XXS, plausible" and would happily start them — the trap this
+  # whole path exists to avoid.
+  orcaProfile = pkgs.writeText "strata-orca-profile.json" (builtins.toJSON {
+    exe = "";
+    args = [
+      "--pack"
+      orcaPackCtr
+      "--native"
+      orcaGgufCtr
+      "--ple-gguf"
+      orcaGgufCtr
+      "--expert-profile"
+      "/opt/strata/terminal/data/expert-profile.bin"
+      "--expert-cache"
+      "auto"
+      "--prefill"
+      "auto"
+      "--spec"
+      "4"
+      "--spec-min-p"
+      "0.5"
+      "--mtp"
+      "/data/Strata-data/mtp/rt"
+      "--max-context"
+      "100000"
+      "--kv"
+      "int8"
+      "--kv-resident"
+      "32768"
+      "--vram-reserve-mib"
+      "2014"
+    ];
+    cwd = "/opt/strata";
+    tokenizer = "${orcaPackCtr}/tokenizer";
+    model_name = "orcarouter-qwen3.8-flash-next-uncensored-iq3_xxs";
+    log = "/data/Strata-data/orca.log";
+    host = "0.0.0.0";
+    port = 8080;
+    backend = "hip";
+  });
+
+  # Inline, not a Nix-store script: a store script's `#!/nix/store/...` shebang
+  # does not exist inside this Ubuntu-based image. The copy goes to /tmp because
+  # the container's /run is root-owned and the container runs as uid 1000.
+  orcaCmd = ''
+    set -eu
+    tmpl=/run/strata/orca-profile.json
+    out=/tmp/orca-profile.json
+    exe=$(ls -1d /opt/strata/components/engine/*/strata 2>/dev/null | head -1 || true)
+    if [ -z "$exe" ] || [ ! -x "$exe" ]; then
+      echo "strata-orca: no engine under /opt/strata/components/engine" >&2
+      exit 1
+    fi
+    [ -f "$tmpl" ] || { echo "strata-orca: $tmpl is not mounted" >&2; exit 1; }
+    /opt/strata/terminal/python/bin/python3 - "$tmpl" "$exe" "$out" <<'PY'
+    import json, sys
+    tmpl, exe, out = sys.argv[1:4]
+    profile = json.load(open(tmpl))
+    profile["exe"] = exe
+    json.dump(profile, open(out, "w"), indent=1)
+    PY
+    exec /opt/strata/terminal/bin/strata serve --profile "$out"
+  '';
+
   # The uid the container runs as (spec 23, nixos#63). 1000 is `bee` on the host,
   # so the read-only model store stays readable, and it is the value `--user`
   # passes. The gid is the host's `render` group: /dev/kfd and
@@ -97,6 +195,11 @@
   # `--api-key-env STRATA_LAUNCH_KEY` together with `--save-preset`, so the key
   # in the environment file replaces the one saved in the preset on every start.
   #
+  # The Orca path (spec 33) reaches the same place by a different door: `serve`
+  # bypasses the entrypoint, and the engine's server reads `STRATA_API_KEY` from
+  # the environment BEFORE any profile `api_key`, so a rotation still takes
+  # effect on restart without the key ever entering the Nix store or argv.
+  #
   # The v0.1.x approach — rewriting `api_key` inside `${dataDir}/config/*.json` —
   # is deliberately gone: v0.2 keeps presets under `${dataDir}/Strata-data` and
   # does not read that file, so the old rotator would have reported success while
@@ -109,105 +212,126 @@ in {
   # would run a second container runtime alongside the host's Docker).
   virtualisation.oci-containers.backend = "docker";
 
-  virtualisation.oci-containers.containers.strata = {
-    inherit image;
+  virtualisation.oci-containers.containers.strata =
+    {
+      inherit image;
 
-    ports = ["8080:8080/tcp"];
+      ports = ["8080:8080/tcp"];
 
-    volumes = [
-      "${dataDir}:/data"
-      # Read-only (spec 21, Unit 4): the engine reads weights, it does not write
-      # them. Verified on the live host — the newest file under the model store
-      # predates the running container, so normal serving performs no writes.
-      # A model pull therefore has to happen on the host, which is the intended
-      # workflow anyway (the store is a directory the operator manages).
-      "${modelsDir}:/data/models:ro"
-    ];
+      volumes =
+        [
+          "${dataDir}:/data"
+          # Read-only (spec 21, Unit 4): the engine reads weights, it does not write
+          # them. Verified on the live host — the newest file under the model store
+          # predates the running container, so normal serving performs no writes.
+          # A model pull therefore has to happen on the host, which is the intended
+          # workflow anyway (the store is a directory the operator manages).
+          "${modelsDir}:/data/models:ro"
+        ]
+        # Read-only: it carries no secret (the key arrives by environment file) and
+        # `exe` is patched in a /tmp copy at start, so the mount can stay immutable.
+        ++ lib.optional isOrca "${orcaProfile}:/run/strata/orca-profile.json:ro";
 
-    # The GHCR package is PUBLIC, so no pull credential is needed. (A public
-    # package removes a whole credential from the host; the image contains only
-    # our build of an open-source project.)
+      # The GHCR package is PUBLIC, so no pull credential is needed. (A public
+      # package removes a whole credential from the host; the image contains only
+      # our build of an open-source project.)
 
-    # Model settings. `MODEL` is the swappable quant value; `API_KEY` is NOT set
-    # here (it would land in the Nix store and in `docker run --env` argv) — it is
-    # injected via the environment file rendered in `strata-env` below.
-    #
-    # Renamed/dropped since v0.1.45 (all evidenced in the v0.2.22 entrypoint, not
-    # assumed): `HOST` and `LOW_RAM` are old-image settings the entrypoint now
-    # ignores with a warning, so they are gone rather than left to warn. The
-    # port and bind address are the entrypoint's business (`--access lan`).
-    # `MODEL_PATH` is load-bearing (see modelsDir above).
-    environment = {
-      FAMILY = modelFamily;
-      MODEL = modelQuant;
-      MODEL_PATH = "/data/models/${modelQuant}";
-      CONTEXT = "100000";
-      # The AMD backend has no GPU image encoder; the sandbox does not need vision.
-      VISION = "no";
-      KV = "int8";
-      GPU = "0";
-      PORT = "8080";
-      # Headroom the engine deducts before it sizes the expert cache. This was
-      # 3072 to keep Plasma (which shares the 7900 XTX) from being OOM-killed;
-      # the desktop is gone as of 2026-12-01, so the reserve only has to cover
-      # the transcriber, whose Vulkan whisper build peaks at ~733 MiB
-      # (large-v3-turbo, the default) and ~1.7 GiB (large-v3, translation). 2014
-      # leaves room for both and hands the remaining ~4.7 GB of the card to the
-      # expert cache. `VRAM_RESERVE_MIB` is a v0.1.x variable: the v0.2 entrypoint
-      # neither reads it nor lists it as ignored, so it is passed through the
-      # supported advanced-settings path instead. Verified accepted by
-      # `strata launch --plan`, which echoed `--set vram-reserve-mib=...`.
-      STRATA_SET = "vram_reserve_mib=2014";
-    };
-
-    # The API key arrives as `API_KEY=<secret>` from a root-only file rendered at
-    # container start, so it never appears in argv, the environment of the Nix
-    # build, or a committed file.
-    environmentFiles = ["/run/strata/strata.env"];
-
-    extraOptions = [
-      # Device passthrough for this card (gfx1100), the same pair the v0.1.x
-      # container used on the same host.
-      "--device=/dev/kfd"
-      "--device=/dev/dri/renderD128"
-      # Numeric GIDs, not names: Docker resolves `--group-add <name>` against the
-      # *container's* /etc/group, and the Ubuntu-based Strata image has no
-      # `render`/`video` entries, so the names fail with "no matching entries in
-      # group file" (gid 26 even shows up as `tape` inside the image). These GIDs
-      # come from NixOS's own group definitions and are load-bearing now that the
-      # container is non-root (spec 23).
-      "--group-add=${toString config.users.groups.video.gid}"
-      "--group-add=${toString config.users.groups.render.gid}"
-      # Non-root (spec 23, nixos#63). Unchanged from the v0.1.x image, but the
-      # reason is now different: the first-party image runs as root by default
-      # ("GPU device files, page-locked memory", docs/DOCKER.md), and everything
-      # it writes lives under /data, which this uid owns. Verified with
-      # `strata launch --plan` as 1000:303 against the real model store — the
-      # plan completed and wrote its scratch state. The runtime start is the
-      # remaining check; if it fails, dropping this line is the documented
-      # fallback and the spec-23 regression is the cost.
+      # Model settings. `MODEL` is the swappable quant value; `API_KEY` is NOT set
+      # here (it would land in the Nix store and in `docker run --env` argv) — it is
+      # injected via the environment file rendered in `strata-env` below.
       #
-      # Expected noise, NOT a failure: the v0.2.22 entrypoint's `phase()` writes
-      # a progress string to the root-owned /run/strata-phase, so as uid 1000 it
-      # logs `cannot create /run/strata-phase: Permission denied` on every
-      # start. That write is `2>/dev/null || true`, and nothing in the image
-      # reads the file (entrypoint.sh:48/55, no readers), so the start proceeds.
-      # Do not read this line as the uid-1000 regression; the real cause of a
-      # failed start is the `[X]` line that follows it.
-      "--user=${toString runtimeUid}:${toString runtimeGid}"
-      # `--ipc=host` is deliberately NOT used. A private IPC namespace is the
-      # default; 2 GiB of /dev/shm covers HIP's buffers and is far above the
-      # 64 MiB default that would otherwise apply.
-      "--shm-size=2g"
-      # `seccomp=unconfined` is deliberately NOT used. The Docker default profile
-      # allows the ioctls ROCm needs; if a specific syscall is refused, add a
-      # narrow custom profile rather than reopening the whole filter.
-      "--ulimit=memlock=-1"
-      # SIGTERM releases tens of GB of page-locked RAM; give it time so the next
-      # quant can allocate.
-      "--stop-timeout=120"
-    ];
-  };
+      # Renamed/dropped since v0.1.45 (all evidenced in the v0.2.22 entrypoint, not
+      # assumed): `HOST` and `LOW_RAM` are old-image settings the entrypoint now
+      # ignores with a warning, so they are gone rather than left to warn. The
+      # port and bind address are the entrypoint's business (`--access lan`).
+      # `MODEL_PATH` is load-bearing (see modelsDir above).
+      # PORT is needed in both paths: the image's healthcheck.sh reads it (and
+      # `API_KEY` from the environment file) to probe /v1/models. Everything else
+      # below is the launch path's, so it is emitted only for "iq2_xs".
+      environment =
+        {
+          PORT = "8080";
+        }
+        // lib.optionalAttrs (!isOrca) {
+          FAMILY = modelFamily;
+          MODEL = modelQuant;
+          MODEL_PATH = "/data/models/${modelQuant}";
+          CONTEXT = "100000";
+          # The AMD backend has no GPU image encoder; the sandbox does not need vision.
+          VISION = "no";
+          KV = "int8";
+          GPU = "0";
+          # Headroom the engine deducts before it sizes the expert cache. This was
+          # 3072 to keep Plasma (which shares the 7900 XTX) from being OOM-killed;
+          # the desktop is gone as of 2026-12-01, so the reserve only has to cover
+          # the transcriber, whose Vulkan whisper build peaks at ~733 MiB
+          # (large-v3-turbo, the default) and ~1.7 GiB (large-v3, translation). 2014
+          # leaves room for both and hands the remaining ~4.7 GB of the card to the
+          # expert cache. `VRAM_RESERVE_MIB` is a v0.1.x variable: the v0.2 entrypoint
+          # neither reads it nor lists it as ignored, so it is passed through the
+          # supported advanced-settings path instead. Verified accepted by
+          # `strata launch --plan`, which echoed `--set vram-reserve-mib=...`.
+          #
+          # Under `serve` (spec 33) the same reserve is an engine flag in the run
+          # profile, because the entrypoint is bypassed.
+          STRATA_SET = "vram_reserve_mib=2014";
+        };
+
+      # The API key arrives as `API_KEY=<secret>` from a root-only file rendered at
+      # container start, so it never appears in argv, the environment of the Nix
+      # build, or a committed file.
+      environmentFiles = ["/run/strata/strata.env"];
+
+      extraOptions = [
+        # Device passthrough for this card (gfx1100), the same pair the v0.1.x
+        # container used on the same host.
+        "--device=/dev/kfd"
+        "--device=/dev/dri/renderD128"
+        # Numeric GIDs, not names: Docker resolves `--group-add <name>` against the
+        # *container's* /etc/group, and the Ubuntu-based Strata image has no
+        # `render`/`video` entries, so the names fail with "no matching entries in
+        # group file" (gid 26 even shows up as `tape` inside the image). These GIDs
+        # come from NixOS's own group definitions and are load-bearing now that the
+        # container is non-root (spec 23).
+        "--group-add=${toString config.users.groups.video.gid}"
+        "--group-add=${toString config.users.groups.render.gid}"
+        # Non-root (spec 23, nixos#63). Unchanged from the v0.1.x image, but the
+        # reason is now different: the first-party image runs as root by default
+        # ("GPU device files, page-locked memory", docs/DOCKER.md), and everything
+        # it writes lives under /data, which this uid owns. Verified with
+        # `strata launch --plan` as 1000:303 against the real model store — the
+        # plan completed and wrote its scratch state. The runtime start is the
+        # remaining check; if it fails, dropping this line is the documented
+        # fallback and the spec-23 regression is the cost.
+        #
+        # Expected noise, NOT a failure: the v0.2.22 entrypoint's `phase()` writes
+        # a progress string to the root-owned /run/strata-phase, so as uid 1000 it
+        # logs `cannot create /run/strata-phase: Permission denied` on every
+        # start. That write is `2>/dev/null || true`, and nothing in the image
+        # reads the file (entrypoint.sh:48/55, no readers), so the start proceeds.
+        # Do not read this line as the uid-1000 regression; the real cause of a
+        # failed start is the `[X]` line that follows it.
+        "--user=${toString runtimeUid}:${toString runtimeGid}"
+        # `--ipc=host` is deliberately NOT used. A private IPC namespace is the
+        # default; 2 GiB of /dev/shm covers HIP's buffers and is far above the
+        # 64 MiB default that would otherwise apply.
+        "--shm-size=2g"
+        # `seccomp=unconfined` is deliberately NOT used. The Docker default profile
+        # allows the ioctls ROCm needs; if a specific syscall is refused, add a
+        # narrow custom profile rather than reopening the whole filter.
+        "--ulimit=memlock=-1"
+        # SIGTERM releases tens of GB of page-locked RAM; give it time so the next
+        # quant can allocate.
+        "--stop-timeout=120"
+      ];
+    }
+    # Bypass the image's entrypoint on the Orca path: it only maps environment
+    # variables onto `strata launch` and cannot express a run profile (no
+    # --pack/--native/--ple-gguf flags exist on `launch`).
+    // lib.optionalAttrs isOrca {
+      entrypoint = "/bin/sh";
+      cmd = ["-c" orcaCmd];
+    };
 
   # ── Secrets ──────────────────────────────────────────────────────────────────
   # The Strata API key lives in secrets/hosts/bee-gpu-server.yaml (see .sops.yaml).
@@ -243,7 +367,50 @@ in {
     script = ''
       umask 077
       key="$(cat ${config.sops.secrets.${apiKeySecret}.path})"
-      printf 'API_KEY=%s\n' "$key" > /run/strata/strata.env
+      # API_KEY is what the image's healthcheck.sh reads; STRATA_API_KEY is what
+      # the engine's server reads, and it takes precedence over a profile's
+      # `api_key` (spec 33: the `serve` path bypasses --api-key-env).
+      printf 'API_KEY=%s\nSTRATA_API_KEY=%s\n' "$key" "$key" > /run/strata/strata.env
+    '';
+  };
+
+  # ── The Orca compat pack (spec 33) ───────────────────────────────────────────
+  #
+  # OrcaRouter's GGUF cannot be served as-is: ordinary quantization compresses the
+  # hyperconnection, attention and PLE projections, which Strata's kernels read as
+  # BF16, so `iq_pack.py --compat-bf16` has to expand them first (docs/ORCA.md).
+  # The pack is ~1.4 GB and takes ~19 s, because experts and the 28.8 GB PLE table
+  # are left in the GGUF (`--experts-bin` is off).
+  #
+  # This unit makes that reproducible instead of a manual step: a wiped or
+  # restored data volume rebuilds the pack before the container starts, and a
+  # missing model store fails here with a readable message rather than as a
+  # container crash loop. It is a no-op once `index.txt` exists.
+  systemd.services.strata-orca-pack = lib.mkIf isOrca {
+    description = "Build OrcaRouter's compat-BF16 pack when it is missing (spec 33)";
+    wants = ["docker.service"];
+    after = ["docker.service"];
+    before = ["docker-strata.service"];
+    requiredBy = ["docker-strata.service"];
+    serviceConfig = {
+      Type = "oneshot";
+      # A first boot may have to pull the 4 GB image before packing.
+      TimeoutStartSec = "30min";
+    };
+    script = ''
+      pack=${orcaPackHost}
+      [ -f "$pack/index.txt" ] && exit 0
+      gguf=${modelsDir}/${orcaDir}/${orcaShard1}
+      if [ ! -f "$gguf" ]; then
+        echo "strata-orca-pack: $gguf is missing. Put the OrcaRouter shards in ${modelsDir}/${orcaDir} first (both shards; shard 1 holds the PLE table)." >&2
+        exit 1
+      fi
+      exec docker run --rm --user=${toString runtimeUid}:${toString runtimeGid} \
+        -v ${dataDir}:/data -v ${modelsDir}:/data/models:ro \
+        --entrypoint /opt/strata/terminal/python/bin/python3 ${image} \
+        /opt/strata/terminal/tools/iq_pack.py \
+        --gguf /data/models/${orcaDir}/${orcaShard1} \
+        --out /data/Strata-data/packs/${orcaDir} --compat-bf16
     '';
   };
 
