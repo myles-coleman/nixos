@@ -1,0 +1,26 @@
+# Local hooks only: every entry runs through Nix, so a hook needs nothing installed
+# beyond the flake-free `nix` CLI. `pre-commit run --all-files` is the same set CI
+# repeats, and the Go tests are the broker suite that runs in `pr.yaml`.
+#
+# Enable once per clone: `pre-commit install` (or `nix shell nixpkgs#pre-commit -c
+# pre-commit install`). Skip a hook for one commit with `git commit --no-verify`;
+# CI still runs it.
+repos:
+  - repo: local
+    hooks:
+      - id: alejandra
+        name: alejandra (Nix formatter)
+        entry: nix run nixpkgs#alejandra -- --quiet
+        language: system
+        files: '\.nix$'
+      - id: shellcheck
+        name: shellcheck (errors only)
+        entry: nix shell nixpkgs#shellcheck -c shellcheck --severity=error
+        language: system
+        files: '\.sh$'
+      - id: go-test-broker
+        name: go test ./... (redteam-broker)
+        entry: bash -c 'cd pkgs/redteam-broker && nix shell nixpkgs#go -c env CGO_ENABLED=0 go test ./...'
+        language: system
+        pass_filenames: false
+        files: '^pkgs/redteam-broker/'

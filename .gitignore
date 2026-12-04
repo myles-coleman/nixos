@@ -8,3 +8,10 @@ docs/research
 *.key
 keys.txt
 
+# Local environment and editor files
+.env
+.env.*
+.DS_Store
+.idea/
+*.swp
+
