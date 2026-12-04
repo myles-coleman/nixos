@@ -118,6 +118,23 @@ plus the k3s agent-token rollout are operator, console-access steps.
 - The `nixpkgs-unstable` overlay provides bleeding-edge packages when the stable channel lags
 - Shared concerns are **aspects** under `modules/aspects/` (flake-parts + `import-tree`); a host enables a capability by listing the aspect ("listed = enabled"). All five x86_64 hosts (`homelab`, `bee-pc`, `bee-gpd`, `bee-gpu-server`, `protecli-vault`) and the RPi hosts (`node0`–`node4`, `rpi3`) are aspect-composed. The RPi aspects are flat (no aspect imports another) and the k3s role aspects assert `k3sCommon.enabled` so listing a role without `k3s-common` fails at evaluation. Vendor board/kernel modules stay plain host imports. `pikvm` is the only remaining host on plain modules (not on the vendor library). See `modules/aspects/README.md` before adding or changing one.
 
+## Change workflow
+
+- **Branches**: `<type>/<short-slug>` (for example `fix/k3s-iscsid-socket`), one topic per branch.
+  Work in a worktree so two sessions never share a checkout.
+- **Commits**: conventional commits scoped to the host or module (`feat(pikvm): ...`,
+  `fix(protecli-vault): ...`). 94 of the last 100 subjects already follow this; keep it there.
+- **Before a PR**: `alejandra .`, `nix flake check --no-build`, and
+  `cd pkgs/redteam-broker && CGO_ENABLED=0 go test ./...` (the broker's eight test files;
+  CI runs the same suite). Write or update a test for a behaviour change before the fix.
+- **Review checklist**: does the change touch a generated file or `actions.lock`? Does a
+  host-local module reach for `inputs.*` (it must not)? Does the PR update the docs it
+  changes? Is the host still in the right deploy set (auto vs manual)?
+- **Docs stay current**: update `README.md`, `modules/aspects/README.md` and the affected
+  `RUNBOOK.md` in the same change. A stale doc is a bug, and CI does not catch it.
+- **Tooling**: use `gh run list` / `gh run view --log-failed` to read CI and
+  `nix run .#deploy -- .#<host> --skip-checks -- -L` for a manual deploy.
+
 ## CI Workflow Dependencies
 
 `.github/workflows/` pins its actions through `.github/workflows/actions.lock`, not by

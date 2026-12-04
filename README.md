@@ -202,6 +202,13 @@ This replaces the old `dotfiles` repo which used per-machine branches.
 Shared dotfiles (zsh, oh-my-posh) live in the `home-zsh` aspect and the shared desktop home config in the `home-desktop` aspect (`modules/aspects/`).
 Anything that differs between machines (e.g. hyprland.conf, start.sh) goes in the host's `home/` directory.
 
+## Where to go next
+
+- [`AGENTS.md`](AGENTS.md) — commands, host architecture, aspects and guardrails for agents and contributors.
+- [`modules/aspects/README.md`](modules/aspects/README.md) — how aspects compose, and what each one carries.
+- [`hosts/protecli-vault/RUNBOOK.md`](hosts/protecli-vault/RUNBOOK.md) — subnet-router build, cutover and rollback.
+- [`images/opencode-sandbox/AGENTS.md`](images/opencode-sandbox/AGENTS.md) — the Kubernetes Agent Sandbox workflow.
+
 ## AI Artifacts
 
 SDD specs and research notes for this repo live in the private AI artifacts vault: `~/ai-artifacts-vault/nixos/docs/` (https://github.com/myles-coleman/ai-artifacts-vault).
