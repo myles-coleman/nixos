@@ -40,6 +40,25 @@
       initContent = ''
         # Initialize Oh My Posh with custom theme
         eval "$(oh-my-posh init zsh --config $HOME/.config/oh-my-posh/config.json)"
+
+        # Report an OpenCode session to SigNoz.
+        #
+        # OpenCode hardcodes service.name to `opencode` and ignores
+        # OTEL_SERVICE_NAME, so deployment.environment is what separates a local
+        # session from the sandbox one on the agent-traces dashboard. The
+        # collector DaemonSet publishes OTLP/HTTP as a hostPort on every node, so
+        # no tunnel or ingress is involved; 10.0.0.140 is the control plane (any
+        # node answers, and if that one is down local telemetry simply stops).
+        #
+        # The endpoint gates both the trace and the log exporter, so logs follow.
+        # Run plain `opencode` for a session that should stay local.
+        #
+        # To make this the default: alias opencode=opencode-otel
+        opencode-otel() {
+          OTEL_EXPORTER_OTLP_ENDPOINT=http://10.0.0.140:4318 \
+            OTEL_RESOURCE_ATTRIBUTES=deployment.environment=local,service.namespace=workstation \
+            command opencode "$@"
+        }
       '';
     };
 
