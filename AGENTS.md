@@ -124,6 +124,8 @@ plus the k3s agent-token rollout are operator, console-access steps.
   Work in a worktree so two sessions never share a checkout.
 - **Commits**: conventional commits scoped to the host or module (`feat(pikvm): ...`,
   `fix(protecli-vault): ...`). 94 of the last 100 subjects already follow this; keep it there.
+- **Agent-assisted commits**: end the message with `Co-Authored-By: opencode <agent@opencode.ai>`
+  so the history records where an agent did the work.
 - **Before a PR**: `alejandra .`, `nix flake check --no-build`, and
   `cd pkgs/redteam-broker && CGO_ENABLED=0 go test ./...` (the broker's eight test files;
   CI runs the same suite). Write or update a test for a behaviour change before the fix.
