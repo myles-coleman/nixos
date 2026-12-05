@@ -62,7 +62,7 @@ func serve(args []string) {
 	if err != nil {
 		log.Fatalf("load scope: %v", err)
 	}
-	if err := os.MkdirAll(*stateDir, 0o755); err != nil {
+	if err := os.MkdirAll(*stateDir, 0o750); err != nil {
 		log.Fatalf("state dir: %v", err)
 	}
 	last := readVersion(*stateDir)
@@ -149,7 +149,7 @@ func readVersion(dir string) int {
 }
 
 func writeVersion(dir string, version int) error {
-	return os.WriteFile(filepath.Join(dir, "scope.version"), []byte(strconv.Itoa(version)), 0o644)
+	return os.WriteFile(filepath.Join(dir, "scope.version"), []byte(strconv.Itoa(version)), 0o600)
 }
 
 func sha256File(path string) (string, error) {
