@@ -196,7 +196,6 @@ in {
         address = "10.0.0.1";
         interface = "end0";
       };
-      networking.nameservers = ["1.1.1.1"];
 
       # The guest uses the `end0` name for k3s/flannel (the aspect's default),
       # stated explicitly so the assumption is visible.

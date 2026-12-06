@@ -123,6 +123,30 @@
       networking.firewall.enable = false;
       networking.nftables.enable = false;
 
+      # DNS: Pi-hole on the Vault, which fronts the recursive Unbound that
+      # forwards to Mullvad's in-tunnel resolver (10.64.0.1). Names therefore
+      # leave the house inside WireGuard, not in plaintext.
+      #
+      # Exactly ONE nameserver on purpose. CoreDNS inherits this file into its
+      # pod (dnsPolicy: Default) and its `forward` plugin picks an upstream with
+      # `policy random` -- a second entry is not a fallback, it is a coin flip.
+      # While these nodes carried ["10.0.0.1" "1.1.1.1"], roughly half of all
+      # cluster DNS went to Cloudflare in plaintext and Pi-hole's blocking
+      # applied only to the other half. Measured 2026-12-05:
+      #   via 10.0.0.1 -> o-o.myaddr text "138.199.43.91"  (Mullvad)
+      #   via CoreDNS  -> whoami.akamai.net 172.64.216.37   (Cloudflare)
+      #
+      # The cost is that a Vault outage takes cluster DNS with it, which is
+      # already true for every other host in the house.
+      #
+      # After changing this, restart CoreDNS: a running pod keeps the
+      # resolv.conf generated at its creation (`kubectl -n kube-system rollout
+      # restart deploy/coredns`).
+      #
+      # `mkDefault` so a host may pin another resolver without editing this
+      # shared aspect.
+      networking.nameservers = lib.mkDefault ["10.0.0.1"];
+
       # Tailscale is used by these nodes for ROUTES (to reach the model over the
       # tailnet), not for name resolution. Left at its default, accept-dns rewrites
       # /etc/resolv.conf to 100.100.100.100 and external lookups then fail:
