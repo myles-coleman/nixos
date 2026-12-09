@@ -18,6 +18,8 @@ workflows:
         - 'cachix/cachix-action@v17'
         - 'cachix/install-nix-action@v31.10.3'
         - 'tailscale/github-action@v4.2.0'
+    '.github/workflows/images-security.yaml':
+        - 'actions/checkout@v6.0.2'
     '.github/workflows/pr-comment.yaml':
         - 'actions/checkout@v6.0.2'
         - 'actions/download-artifact@v4.3.0'

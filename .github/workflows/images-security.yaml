@@ -1,0 +1,43 @@
+name: Image config scan
+
+# Trivy's config scanner over the Dockerfiles and their build context. This is
+# the PR gate; the image-level CVE scan runs in Build images, on the built image,
+# immediately before the push.
+on:
+  pull_request:
+    paths:
+      - 'images/**'
+      - '.github/workflows/images-security.yaml'
+  push:
+    branches: [main]
+    paths:
+      - 'images/**'
+      - '.github/workflows/images-security.yaml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trivy-config:
+    name: trivy config
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          version=0.72.0
+          asset="trivy_${version}_Linux-64bit.tar.gz"
+          curl -sSfL -o /tmp/trivy.tar.gz \
+            "https://github.com/aquasecurity/trivy/releases/download/v${version}/${asset}"
+          echo "bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea  /tmp/trivy.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/trivy.tar.gz -C /tmp trivy
+          sudo install -m 0755 /tmp/trivy /usr/local/bin/trivy
+      - name: Scan the image tree
+        run: trivy config --severity HIGH,CRITICAL --ignorefile images/.trivyignore --exit-code 1 --skip-version-check images

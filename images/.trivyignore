@@ -1,0 +1,8 @@
+# Trivy ignores for the image tree, one reason per ID.
+#
+# DS-0002: images/squid/Dockerfile runs as root. Squid's master process binds
+# 3128 and then drops its workers to the `proxy` user; a non-root USER would
+# need CAP_NET_BIND_SERVICE plus a writable cache and pid directory, which this
+# proxy deliberately does not mount. Revisit if the image moves to a
+# non-privileged port.
+DS-0002
