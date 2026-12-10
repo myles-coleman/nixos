@@ -24,9 +24,10 @@ in {
   # the recursive Unbound on 127.0.0.1:5335.
   services.resolved.enable = false;
 
-  # Bootstrap fallback only: Pi-hole may not be up yet when the Vault needs a
-  # name (nix substituters, NTP). 8.8.8.8 is a last resort, not an upstream.
-  networking.nameservers = ["127.0.0.1" "8.8.8.8"];
+  # Internal only: the Vault resolves through its own Pi-hole. The Docker
+  # daemon keeps a bootstrap resolver for the first image pull before Pi-hole
+  # exists (see default.nix).
+  networking.nameservers = ["127.0.0.1"];
 
   # ── IPv4 forwarding (required for routing) ─────────────────────────
   boot.kernel.sysctl = {
