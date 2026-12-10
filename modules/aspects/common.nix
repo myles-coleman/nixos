@@ -16,6 +16,9 @@
       }
       (builtins.readFile ../../config/krisp-patcher.py);
   in {
+    # Internal DNS only: never fall back to a public resolver.
+    services.resolved.settings.Resolve.FallbackDNS = [];
+
     users.users.${mainUser} = {
       isNormalUser = true;
       description = mainUser;

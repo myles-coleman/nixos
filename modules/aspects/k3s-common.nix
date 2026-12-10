@@ -25,6 +25,8 @@
     };
 
     config = {
+      # Internal DNS only: never fall back to a public resolver.
+      services.resolved.settings.Resolve.FallbackDNS = [];
       k3sCommon.enabled = true;
 
       # Spec 28, Unit 1. The version a node reports must be the version it runs.

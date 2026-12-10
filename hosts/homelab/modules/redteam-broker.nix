@@ -38,7 +38,7 @@ in {
 
   networking.hostName = "redteam-broker";
   networking.useDHCP = false;
-  networking.nameservers = ["1.1.1.1"];
+  networking.nameservers = ["10.0.0.1"];
   networking.firewall.allowedTCPPorts = [8443];
 
   systemd.network.links."10-end0" = {

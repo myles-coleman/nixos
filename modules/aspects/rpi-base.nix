@@ -5,6 +5,8 @@
     nixos-raspberrypi,
     ...
   }: {
+    # Internal DNS only: never fall back to a public resolver.
+    services.resolved.settings.Resolve.FallbackDNS = [];
     # Shared Raspberry Pi 5 base for every k3s cluster node (node0-node4).
     # Ported from the rpi5-nixos repository's `sharedConfig` (spec 16).
     imports = [

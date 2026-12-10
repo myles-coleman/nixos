@@ -57,9 +57,9 @@
         ip daddr { 10.0.0.200, 10.0.0.140 } tcp dport 6443 accept
         ip daddr { 10.0.0.140, 10.0.0.141, 10.0.0.142, 10.0.0.143, 10.0.0.144 } udp dport 8472 accept
 
-        # The guest's own resolvers.
-        ip daddr { 1.1.1.1, 8.8.8.8 } udp dport 53 accept
-        ip daddr { 1.1.1.1, 8.8.8.8 } tcp dport 53 accept
+        # The guest's internal resolver: the Vault's Pi-hole.
+        ip daddr 10.0.0.1 udp dport 53 accept
+        ip daddr 10.0.0.1 tcp dport 53 accept
 
         # Everything else to the LAN is denied: SMB, NFS, the kubelets, the API on
         # any other node, the Docker-published services. The LAN is four
@@ -106,9 +106,9 @@ in {
       ipv4 = {
         method = "manual";
         address1 = "10.0.0.150/24,10.0.0.1";
-        # Pi-hole first (ad-blocking + DNS leaves through the Vault's Mullvad
-        # tunnel); the public resolver is only a fallback for a Vault outage.
-        dns = "10.0.0.1;1.1.1.1;";
+        # Internal DNS only: the Vault's Pi-hole, which leaves through its Mullvad
+        # tunnel. There is no public-resolver fallback.
+        dns = "10.0.0.1;";
       };
       ipv6 = {
         method = "ignore";
@@ -131,7 +131,7 @@ in {
       };
     };
   };
-  networking.nameservers = ["10.0.0.1" "1.1.1.1"];
+  networking.nameservers = ["10.0.0.1"];
 
   # Docker loads `br_netfilter` and sets the iptables FORWARD policy to DROP, which
   # silently blackholes all bridged guest traffic in a way that looks like "the node
