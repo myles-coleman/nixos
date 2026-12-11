@@ -119,6 +119,18 @@ jobs:
       # Issue #114: the classifier that decides which host groups this PR builds.
       - name: Verify CI change classification
         run: scripts/tests/test-ci-changed-groups.sh
+      # The workflow bash itself: the deploy matrix, image matrix and tag table,
+      # the required-jobs gate, the closure comment, and the sticky PR comment.
+      # All offline — no Nix, no gh, no network.
+      - name: Verify CI helper scripts
+        run: |
+          scripts/workflow-scalar-check.sh
+          scripts/tests/test-workflow-scalar-check.sh
+          scripts/tests/test-ci-deploy-matrix.sh
+          scripts/tests/test-ci-image-matrix.sh
+          scripts/tests/test-ci-gate.sh
+          scripts/tests/test-ci-closure-report.sh
+          scripts/tests/test-ci-pr-comment.sh
       - name: Verify root nixpkgs is aligned with nixos-raspberrypi
         run: scripts/repin-nixpkgs-from-rpi.sh
       # Spec 28: keeps an unpinned `k3s`/`kubectl` from shadowing the pinned
@@ -233,30 +245,11 @@ jobs:
           done
 
           COMMENT_FILE="${DIFF_DIR}/comment.md"
-          {
-            echo '<!-- nixos-diff -->'
-            echo '## NixOS Config Diff'
-            echo ''
-            echo "Base: \`${{ github.base_ref }}\` built in CI. No host access."
-            echo ''
-            for host in $HOSTS; do
-              status=$(cat "${DIFF_DIR}/status-${host}" 2>/dev/null || echo unknown)
-              case "$status" in
-                changed)
-                  added_count=$(grep -c '^+ ' "${DIFF_DIR}/diff-${host}.txt" || true)
-                  removed_count=$(grep -c '^- ' "${DIFF_DIR}/diff-${host}.txt" || true)
-                  echo "### ${host} — ${added_count} added, ${removed_count} removed"
-                  echo ''; echo '```diff'
-                  lines=$(wc -l < "${DIFF_DIR}/diff-${host}.txt")
-                  if [ "$lines" -gt 80 ]; then head -80 "${DIFF_DIR}/diff-${host}.txt"; echo "... and $((lines - 80)) more packages"; else cat "${DIFF_DIR}/diff-${host}.txt"; fi
-                  echo '```'; echo ''
-                  ;;
-                no-changes) echo "### ${host} — no changes"; echo '' ;;
-                base-build-failed) echo "### ${host} — base build failed, diff skipped"; echo '' ;;
-                build-failed) echo "### ${host} — PR build failed"; echo '' ;;
-              esac
-            done
-          } > "$COMMENT_FILE"
+          # Rendering lives in the script so the counts and the 80-line
+          # truncation are covered by scripts/tests/test-ci-closure-report.sh.
+          # The sticky-comment marker is added by the comment job.
+          scripts/ci-closure-report.sh "$DIFF_DIR" "${{ github.base_ref }}" $HOSTS \
+            > "$COMMENT_FILE"
           echo "comment_file=${COMMENT_FILE}" >> "$GITHUB_OUTPUT"
       - name: Upload diff comment
         if: always() && steps.diff.outputs.comment_file != ''
@@ -283,13 +276,5 @@ jobs:
           SANDBOX_IMAGE_CHECK: ${{ needs.sandbox-image-check.result }}
           CLOSURE_DIFF: ${{ needs.closure-diff.result }}
         run: |
-          set -euo pipefail
-          fail=0
-          for result in "$CHANGES" "$BUILD_X86" "$BUILD_ARM" "$PIN_GUARD" "$SANDBOX_IMAGE_CHECK" "$CLOSURE_DIFF"; do
-            case "$result" in
-              success|skipped) ;;
-              *) echo "required job result: $result"; fail=1 ;;
-            esac
-          done
-          [ "$fail" = 0 ] || exit 1
-          echo "All required jobs passed or were skipped."
+          scripts/ci-gate.sh "$CHANGES" "$BUILD_X86" "$BUILD_ARM" \
+            "$PIN_GUARD" "$SANDBOX_IMAGE_CHECK" "$CLOSURE_DIFF"
