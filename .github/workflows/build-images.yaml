@@ -44,18 +44,9 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           INPUT_IMAGE: ${{ github.event.inputs.image }}
-        run: |
-          set -euo pipefail
-          all='[
-            {"name":"opencode-sandbox","context":"./images/opencode-sandbox","platforms":"linux/amd64"},
-            {"name":"squid","context":"./images/squid","platforms":"linux/amd64,linux/arm64"}
-          ]'
-          if [ "$EVENT" = "workflow_dispatch" ] && [ "$INPUT_IMAGE" != "all" ]; then
-            all=$(jq -c --arg n "$INPUT_IMAGE" '[.[] | select(.name == $n)]' <<<"$all")
-          fi
-          # GITHUB_OUTPUT needs a single-line value.
-          all=$(jq -c . <<<"$all")
-          echo "images=$all" >> "$GITHUB_OUTPUT"
+        # The matrix and the tag table live together in the script so a new
+        # image cannot be added to one and forgotten in the other.
+        run: echo "images=$(scripts/ci-image-matrix.sh matrix)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: matrix
@@ -79,14 +70,9 @@ jobs:
 
       - name: Resolve version tag
         id: version
-        run: |
-          set -euo pipefail
-          case "${{ matrix.image.name }}" in
-            opencode-sandbox) tag=2.4.3 ;;
-            squid) tag=6.14 ;;
-            *) echo "unknown image ${{ matrix.image.name }}" >&2; exit 1 ;;
-          esac
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        env:
+          IMAGE: ${{ matrix.image.name }}
+        run: echo "tag=$(scripts/ci-image-matrix.sh tag "$IMAGE")" >> "$GITHUB_OUTPUT"
 
       # opencode-sandbox only: build the exact image locally, run its pinned
       # toolchain check (spec 30, FR-56 / FR-57), then push. Nothing is pushed

@@ -45,63 +45,9 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           INPUT_HOSTS: ${{ github.event.inputs.hosts }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" = "workflow_dispatch" ]; then
-            hosts="$INPUT_HOSTS"
-          else
-            # Auto-deploy set: homelab promoted after the green bee-gpu-server pilot.
-            hosts="homelab bee-gpu-server"
-          fi
-
-          ip_for() {
-            case "$1" in
-              homelab) echo "100.110.170.34" ;;
-              bee-gpu-server) echo "100.127.170.8" ;;
-              protecli-vault) echo "100.112.185.27" ;;
-              pikvm) echo "100.116.132.19" ;;
-              node0) echo "10.0.0.140" ;;
-              node1) echo "10.0.0.141" ;;
-              node2) echo "10.0.0.142" ;;
-              node3) echo "10.0.0.143" ;;
-              node4) echo "10.0.0.144" ;;
-              rpi3) echo "10.0.0.145" ;;
-              *) echo "" ;;
-            esac
-          }
-          runner_for() {
-            case "$1" in
-              pikvm | node0 | node1 | node2 | node3 | node4 | rpi3) echo "ubuntu-24.04-arm" ;;
-              *) echo "ubuntu-24.04" ;;
-            esac
-          }
-          # SSH user matches each deploy-rs node's sshUser.
-          user_for() {
-            case "$1" in
-              node0 | node1 | node2 | node3 | node4) echo "pi" ;;
-              *) echo "bee" ;;
-            esac
-          }
-
-          json="["
-          sep=""
-          for host in $hosts; do
-            case "$host" in
-              bee-pc | bee-gpd)
-                echo "refusing to deploy desktop host: $host" >&2
-                exit 1
-                ;;
-            esac
-            ip="$(ip_for "$host")"
-            if [ -z "$ip" ]; then
-              echo "unknown host: $host" >&2
-              exit 1
-            fi
-            json="${json}${sep}{\"host\":\"${host}\",\"ip\":\"${ip}\",\"runner\":\"$(runner_for "$host")\",\"user\":\"$(user_for "$host")\"}"
-            sep=","
-          done
-          json="${json}]"
-          echo "matrix=${json}" >> "$GITHUB_OUTPUT"
+        # The host table (ip, runner, ssh user) and the two refusals live in the
+        # script so a fixture can pin them; see scripts/ci-deploy-matrix.sh.
+        run: echo "matrix=$(scripts/ci-deploy-matrix.sh)" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: plan

@@ -27,6 +27,7 @@ hosts, managed with flakes and home-manager.
 - **Rebuild flags**: `--dry-run` builds without activating; `--boot` installs the new generation for the next boot instead of switching now; `--force` skips both change detection and the untracked-Nix-file guard; `--host <name>` builds for `<name>` instead of this machine's hostname (still limited to `bee-pc`/`bee-gpd`); `rebuild --help` prints the usage.
 - **Rebuild logs**: `${XDG_STATE_HOME:-$HOME/.local/state}/nixos-rebuild/<tree>-<timestamp>.log`, with `last.log` beside it pointing at the newest run.
 - **Rebuild tests**: `scripts/tests/test-rebuild.sh` is the suite for that contract (stubbed `PATH`, throwaway git fixtures, no Nix); it runs in CI's `pin-guard` job.
+- **CI helper scripts**: logic that the workflows decide lives in `scripts/ci-*.sh` (deploy matrix, image matrix and tag table, required-jobs gate, closure-diff comment, sticky PR comment), with offline suites in `scripts/tests/test-ci-*.sh` that also run in `pin-guard`. A `run:` block longer than a few lines belongs there rather than in the YAML.
 - **Other hosts**: every other host is built and deployed by CI — merge to `main` for `homelab` and `bee-gpu-server`, `workflow_dispatch` for `protecli-vault`, `pikvm` and the RPi fleet — or by `nix run .#deploy -- .#<host> --skip-checks -- -L`, never by this script.
 - **Update flake inputs**: `nix flake update`
 - **Format code**: `alejandra .` (never use nixfmt)
