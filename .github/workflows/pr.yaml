@@ -119,16 +119,6 @@ jobs:
       # Issue #114: the classifier that decides which host groups this PR builds.
       - name: Verify CI change classification
         run: scripts/tests/test-ci-changed-groups.sh
-      - name: Verify root nixpkgs is aligned with nixos-raspberrypi
-        run: scripts/repin-nixpkgs-from-rpi.sh
-      # Spec 28: keeps an unpinned `k3s`/`kubectl` from shadowing the pinned
-      # service package again, and keeps the server oneshot on the service
-      # package's kubectl. No cluster access and no secret values.
-      - name: Verify k3s version invariants
-        run: scripts/k3s-upgrade-check.sh --static
-      # Spec 32: the rebuild script's preflight, build and activation contract.
-      - name: Verify rebuild script contract
-        run: scripts/tests/test-rebuild.sh
       # The workflow bash itself: the deploy matrix, image matrix and tag table,
       # the required-jobs gate, the closure comment, and the sticky PR comment.
       # All offline — no Nix, no gh, no network.
@@ -141,6 +131,16 @@ jobs:
           scripts/tests/test-ci-gate.sh
           scripts/tests/test-ci-closure-report.sh
           scripts/tests/test-ci-pr-comment.sh
+      - name: Verify root nixpkgs is aligned with nixos-raspberrypi
+        run: scripts/repin-nixpkgs-from-rpi.sh
+      # Spec 28: keeps an unpinned `k3s`/`kubectl` from shadowing the pinned
+      # service package again, and keeps the server oneshot on the service
+      # package's kubectl. No cluster access and no secret values.
+      - name: Verify k3s version invariants
+        run: scripts/k3s-upgrade-check.sh --static
+      # Spec 32: the rebuild script's preflight, build and activation contract.
+      - name: Verify rebuild script contract
+        run: scripts/tests/test-rebuild.sh
 
   # Spec 30, FR-56 / FR-57. Text-only check of the sandbox Dockerfile and tool
   # pins: no Docker build, no Nix, no secret material.
