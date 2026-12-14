@@ -64,7 +64,7 @@ in {
       set segment_prefixes {
         type ipv4_addr
         flags interval
-        comment "the four LAN segment prefixes, generated from segments.nix"
+        comment "the LAN segment prefixes, generated from segments.nix"
         elements = {
           ${concatStringsSep ", " segmentSubnets}
         }
@@ -129,6 +129,11 @@ in {
         # Everything not listed here stays denied by the policy drop.
         # gaming -> AI inference only.
         iifname "br-gaming" oifname "br-ai" ip daddr ${aiHost} tcp dport ${toString aiPort} accept comment "gaming to AI inference (tcp/${toString aiPort})"
+
+        # Owner devices on the WiFi segment drive the 3D printer. Nothing else
+        # may: the printer segment is a leaf, and its only inbound path is from
+        # a laptop running the slicer or the Fluidd UI.
+        iifname "br-wifi" oifname "br-printer" tcp dport { 22, 7125, 10088 } accept comment "wifi to printer (SSH, Moonraker, Fluidd)"
 
         # Tailscale transport between segments (udp/41641). Without it every
         # cross-segment tailnet pair falls back to DERP: the AI host to a

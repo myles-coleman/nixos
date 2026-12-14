@@ -7,6 +7,9 @@
   wan = "enp1s0";
   mgmt = "enp6s0";
 
+  # Must outrank every generated segment rule and the tailnet's
+  # `iif tailscale0 lookup 100` rule (32765), or tailnet-to-management traffic
+  # falls into table 100 (wg0); see the reservation note in segments.nix.
   mgmtRulePriority = 32764;
 in {
   # ── Use systemd-networkd (not NetworkManager) ──────────────────────
@@ -128,20 +131,9 @@ in {
       };
     };
 
-    # The spare port (enp2s0) is deliberately inert: no address, no DHCP
-    # client, no link-local. It is *not* left unmatched, because NixOS would
-    # otherwise hand it the generated `99-ethernet-default-dhcp` catch-all
-    # (only absent because networking.useDHCP is off) or the kernel would add
-    # an IPv6 link-local as soon as a cable appears. An explicit match pins the
-    # intent instead of relying on the catch-all's absence.
-    networks."10-spare-enp2s0" = {
-      matchConfig.Path = "pci-0000:02:00.0";
-      networkConfig = {
-        ConfigureWithoutCarrier = true;
-        LinkLocalAddressing = "no";
-        IPv6AcceptRA = false;
-      };
-      linkConfig.RequiredForOnline = "no";
-    };
+    # enp2s0 was the inert spare port; it is now the printer segment's port and
+    # is matched by the generated `30-enp2s0.network` from segments.nix. Do not
+    # add a catch-all match here: two .network files on one Path/Name collide,
+    # and networkd binds the lowest-numbered one, silently shadowing the segment.
   };
 }

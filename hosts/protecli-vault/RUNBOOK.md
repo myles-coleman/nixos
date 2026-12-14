@@ -1,6 +1,6 @@
 # protecli-vault — segmented edge router runbook
 
-Operational runbook for the Vault as the sole home edge: four LAN segments, a
+Operational runbook for the Vault as the sole home edge: five LAN segments, a
 DHCP/DNS plane, the Tailscale exit node + subnet router, and the Mullvad tunnel
 that exists only for tailnet exit-node clients.
 
@@ -10,10 +10,12 @@ Specs: `29-spec-protecli-vault-lan-segmentation` (segments, DNS, tailnet) and
 ## Architecture in one paragraph
 
 The Vault is the only router. `enp1s0` is a DHCP WAN from the Hitron CODA56
-modem-only bridge (Xfinity/Comcast). The LAN is split into four Linux bridges,
+modem-only bridge (Xfinity/Comcast). The LAN is split into five Linux bridges,
 each with its own subnet, gateway and DHCP scope: `br-homelab` `10.0.0.0/24`
 (estate switch: homelab, k3s, kube-vip, PiKVM, Traefik), `br-gaming`
-`10.20.0.0/24`, `br-ai` `10.30.0.0/24`, `br-wifi` `10.50.0.0/24`. Every segment
+`10.20.0.0/24`, `br-ai` `10.30.0.0/24`, `br-printer` `10.40.0.0/24` (one 3D
+printer, inbound from `br-wifi` and the tailnet only), `br-wifi` `10.50.0.0/24`.
+Every segment
 egresses **direct to the WAN**; inter-segment traffic is denied by default with
 a small allow matrix. The management port `enp6s0` is `192.168.200.1/24`, is
 never advertised to the tailnet, and is the break-glass path. DNS is Pi-hole →
@@ -34,12 +36,18 @@ advertise list are generated from it.
 | homelab | `br-homelab` | `enp4s0` (`04:00.0`) | `10.0.0.0/24` | `10.0.0.1` | `.60-.89` |
 | gaming | `br-gaming` | `enp5s0` (`05:00.0`) | `10.20.0.0/24` | `10.20.0.1` | `.20-.99` |
 | ai | `br-ai` | `enp3s0` (`03:00.0`) | `10.30.0.0/24` | `10.30.0.1` | `.20-.99` |
+| printer | `br-printer` | `enp2s0` (`02:00.0`) | `10.40.0.0/24` | `10.40.0.1` | `.20-.39` |
 | wifi | `br-wifi` | `wlp7s0` (hostapd) | `10.50.0.0/24` | `10.50.0.1` | `.20-.199` |
 | mgmt | — | `enp6s0` (`06:00.0`) | `192.168.200.0/24` | `192.168.200.1` | none (static) |
 
-`enp2s0` is the spare port and is deliberately inert (no address, no DHCP, no
-link-local). Fixed addresses: gaming PC `10.20.0.10` (reserved),
-`bee-gpu-server` `10.30.0.10` (static on the host + reserved).
+Fixed addresses: gaming PC `10.20.0.10` (reserved), `bee-gpu-server`
+`10.30.0.10` (static on the host + reserved), QIDI Q2
+`10.40.0.10` (reserved against MAC `02:34:aa:b0:09:6d`).
+
+enp2s0 carried the printer before the segment existed and was inert at the time,
+which is why the MAC above was captured from link-local ARP. If the vendor
+firmware regenerates it, the printer still gets a pool address (`.20-.39`) — the
+reservation only pins it.
 
 ## Allow matrix (forward chain)
 
@@ -52,8 +60,14 @@ Default deny. Everything else is dropped and logged.
 | tailnet | any segment | any (subnet routing) |
 | tailnet | `wg0` | any (exit-node clients) |
 | gaming | AI `10.30.0.10` | tcp/8080 |
+| wifi | printer `10.40.0.10` | tcp/22, 7125, 10088 |
 | mgmt | anywhere | any (break-glass) |
 | any segment / tailnet | mgmt | **denied** |
+
+The printer segment is a leaf: no intra-LAN path reaches it except `br-wifi`.
+Its only other inbound path is the generated tailnet subnet-routing allow
+(`tailscale0 → br-printer`), which is gated by the Tailscale ACL in
+`~/homelab-terraform/modules/tailscale/tailnet.hujson`, not by this ruleset.
 
 Each segment port is anti-spoofed: a packet arriving on a bridge with a source
 outside that bridge's subnet is logged and dropped.
@@ -110,16 +124,18 @@ Run on the Vault unless noted. Expected results in brackets.
 
 ```bash
 ip -br addr                                  # [enp1s0 DHCP + 192.168.100.2/24; one address per bridge]
-ip -br link                                  # [br-homelab, br-gaming, br-ai, br-wifi UP]
+ip -br link                                  # [br-homelab, br-gaming, br-ai, br-printer, br-wifi UP]
 ip link show master br-homelab               # [enp4s0]
 ip link show master br-gaming                # [enp5s0]
 ip link show master br-ai                    # [enp3s0]
+ip link show master br-printer               # [enp2s0]
 ip link show master br-wifi                  # [wlp7s0]
-ip -br addr show enp2s0                      # [no address: spare port is inert]
-ip rule                                      # [32759: to 10.64.0.1 uidrange unbound lookup 100,
+ip -br addr show enp2s0                      # [no address: the port is never addressed]
+ip rule                                      # [32749: to 10.64.0.1 uidrange unbound lookup 100,
                                              #  then to 10.0.0.0/24, 10.20.0.0/24, 10.30.0.0/24,
-                                             #  10.50.0.0/24, 192.168.200.0/24 lookup main,
-                                             #  then iif tailscale0 lookup 100]
+                                             #  10.40.0.0/24, 10.50.0.0/24 lookup main (32750-32754),
+                                             #  then 192.168.200.0/24 lookup main (32764),
+                                             #  then iif tailscale0 lookup 100 (32765)]
 ip route show table 100                      # [default dev wg0; unreachable default metric 1000;
                                              #  100.64.0.0/10 dev tailscale0]
 ip route get 8.8.8.8 from 10.0.0.50 iif br-homelab   # [via enp1s0, NOT wg0]
@@ -151,17 +167,33 @@ sudo ip link set wg0 up
 ```bash
 sudo nft list ruleset | tee /tmp/nft-$(date +%F).ruleset
 # [segment_prefixes set; per-bridge anti-spoof drops; mgmt deny; gaming->AI tcp/8080;
-#  tailscale0->wg0 + wg0->tailscale0; bogon egress; exactly one
-#  `iifname "tailscale0" oifname "enp1s0" drop`]
+#  wifi->printer tcp/22,7125,10088; tailscale0->wg0 + wg0->tailscale0; bogon egress;
+#  exactly one `iifname "tailscale0" oifname "enp1s0" drop`]
 ```
 
 Inter-segment probes (expected: homelab unreachable from gaming, AI port
-reachable):
+reachable, printer reachable from wifi on the three allowed ports only):
 
 ```bash
 # from the gaming PC
 ping -c1 <homelab-host>                      # [fails: default deny]
 # 10.30.0.10:8080                             # [connects: allow matrix]
+```
+
+The printer probes must bind the device. A tailnet laptop routes
+`10.40.0.0/24` through `tailscale0` (table 52), where the generated
+tailnet -> segment allow answers on *every* port — so a plain `curl` proves
+nothing about the `br-wifi` rule:
+
+```bash
+# from wifi, on the LAN path
+curl --interface wlp2s0 -sS http://10.40.0.10:7125/printer/info   # [connects: Moonraker]
+curl --interface wlp2s0 -o /dev/null -w '%{http_code}\n' \
+     http://10.40.0.10:10088/                    # [200: Fluidd]
+curl --interface wlp2s0 -m3 http://10.40.0.10/   # [fails: tcp/80 is not allowed]
+ping -c2 -I wlp2s0 10.40.0.10                    # [fails: no cross-segment ICMP]
+# from gaming or ai
+curl -m3 http://10.40.0.10:7125/printer/info     # [fails: leaf segment]
 ```
 
 Anti-spoof: from a segment, add a foreign source address and try to reach the
@@ -194,8 +226,9 @@ networkctl status br-wifi                    # [DHCPServer active; a 10.50.0.x l
 
 ```bash
 tailscale debug prefs                        # [NetfilterMode 0; AdvertiseRoutes = 0.0.0.0/0,
-                                             #  10.0.0.0/24, 10.20.0.0/24, 10.30.0.0/24, 10.50.0.0/24]
-tailscale status                             # [offers exit node; four subnet routes]
+                                             #  10.0.0.0/24, 10.20.0.0/24, 10.30.0.0/24,
+                                             #  10.40.0.0/24, 10.50.0.0/24]
+tailscale status                             # [offers exit node; five subnet routes]
 sudo nft list ruleset | grep ts-             # [nothing, including after a cold reboot]
 ```
 
@@ -230,7 +263,8 @@ git grep -n "tskey-\|REPLACE_WITH\|BEGIN PRIVATE"   # [no real secrets committed
 
 1. Approve the Vault as an exit node.
 2. Approve each advertised subnet route: `10.0.0.0/24`, `10.20.0.0/24`,
-   `10.30.0.0/24`, `10.50.0.0/24`. `192.168.200.0/24` is never advertised.
+   `10.30.0.0/24`, `10.40.0.0/24`, `10.50.0.0/24`. `192.168.200.0/24` is never
+   advertised.
 3. Tag the node and disable key expiry.
 4. Set the tailnet global nameserver to Pi-hole's tailnet IP, with
    **Override DNS servers** and **Use with exit node** both enabled.
