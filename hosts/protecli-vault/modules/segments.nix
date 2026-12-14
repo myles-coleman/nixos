@@ -23,7 +23,7 @@
   #   enp3s0 → AI workstation (`bee-gpu-server`, MAC d8:bb:c1:12:59:ff)
   #   wlp7s0 → `beans-test` AP (owned by hostapd, never by networkd)
   #   enp6s0 → management / break-glass (no bridge, no DHCP)
-  #   enp2s0 → spare, left inert on purpose
+  #   enp2s0 → 3D printer (QIDI Q2, MAC 02:34:aa:b0:09:6d), isolated on purpose
   mat = {
     homelab = {
       bridge = "br-homelab";
@@ -96,6 +96,33 @@
       ];
     };
 
+    printer = {
+      bridge = "br-printer";
+      port = {
+        name = "enp2s0";
+        path = "pci-0000:02:00.0";
+        mac = "00:e0:67:2b:bd:37";
+      };
+      subnet = "10.40.0.0/24";
+      gateway = "10.40.0.1";
+      dhcpPool = {
+        offset = 20;
+        size = 20;
+      };
+      stp = false;
+      # The QIDI Q2's NIC carries a locally-administered MAC (02:34:aa:b0:09:6d),
+      # which the vendor firmware regenerates from the machine-id. A reservation
+      # pins the slicer's host to one address; if the MAC ever rolls, the printer
+      # still lands in the pool above.
+      staticLeases = [
+        {
+          MACAddress = "02:34:aa:b0:09:6d";
+          Address = "10.40.0.10";
+          Hostname = "qidi-q2";
+        }
+      ];
+    };
+
     wifi = {
       bridge = "br-wifi";
       # wlp7s0 is enslaved by hostapd, not networkd. The bridge itself is a
@@ -159,21 +186,29 @@
   # Rule priorities sit above the Tailscale-owned fwmark rules (5210-5270) so
   # Tailscale keeps its own policy, and below the kernel's main/default lookups
   # (32766/32767). Each per-segment rule is generated from the matrix index.
-  ruleBase = 32760;
+  #
+  # The two highest slots below the kernel are reserved, not derived:
+  #   32764 — the break-glass subnet rule (`mgmtRulePriority`, networking.nix)
+  #   32765 — the tailnet `iif tailscale0 lookup 100` rule (below)
+  # Order matters between them: the mgmt rule must be consulted first, or
+  # tailnet-to-management traffic resolves through table 100 (wg0) instead of
+  # main. Segment rules grow up from `ruleBase` and must never reach the
+  # reservation; the assertion below enforces it, so adding segments fails at
+  # evaluation rather than silently shadowing the break-glass path.
+  ruleBase = 32750;
+  reservedRulePriority = 32764;
   matrix = [
     (mat.homelab // {name = "homelab";})
     (mat.gaming // {name = "gaming";})
     (mat.ai // {name = "ai";})
+    (mat.printer // {name = "printer";})
     (mat.wifi // {name = "wifi";})
   ];
 
   # The evaluated matrix, with a generated policy-rule priority per segment.
   segments = imap0 (i: s: s // {rulePriority = ruleBase + i;}) config.vault.segments;
 
-  tailscaleRulePriority =
-    ruleBase
-    + builtins.length segments
-    + 1;
+  tailscaleRulePriority = reservedRulePriority + 1;
 in {
   options.vault = {
     segments = lib.mkOption {
@@ -199,6 +234,16 @@ in {
   };
 
   config = {
+    # The last segment rule must stay below the reservation; a segment that
+    # reached 32764 would take precedence over the break-glass subnet rule (and
+    # at 32766 over the kernel's own main-table lookup).
+    assertions = [
+      {
+        assertion = ruleBase + builtins.length segments - 1 < reservedRulePriority;
+        message = "segments.nix: too many segments — the last segment policy rule (priority ${toString (ruleBase + builtins.length segments - 1)}) would reach the reserved 32764 (break-glass subnet). Lower ruleBase or free a slot.";
+      }
+    ];
+
     # ── netdevs: one bridge per segment ───────────────────────────────
     systemd.network.netdevs = listToAttrs (map (s:
       nameValuePair "25-${s.bridge}" {
@@ -287,7 +332,10 @@ in {
               To = "10.64.0.1/32";
               User = "unbound";
               Table = 100;
-              Priority = 32759;
+              # Deliberately one below the first segment rule: the forwarder's
+              # packets must reach table 100 before any `to <segment> lookup
+              # main` rule is consulted.
+              Priority = ruleBase - 1;
             }
             {
               IncomingInterface = "tailscale0";
