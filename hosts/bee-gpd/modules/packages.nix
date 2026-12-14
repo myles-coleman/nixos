@@ -23,6 +23,7 @@
     ffmpeg
     redshift #blue light filter
     freecad
+    unstable.orca-slicer #2.4.2, for the QIDI Q2 on 10.40.0.10: preferred over stable 2.3.2, which lags a release
     linuxConsoleTools #includes jstest for joystick testing
     evtest #for testing input events
     SDL2 #required for proper gamepad support in emulators
