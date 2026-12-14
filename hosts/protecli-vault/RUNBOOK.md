@@ -172,16 +172,28 @@ sudo nft list ruleset | tee /tmp/nft-$(date +%F).ruleset
 ```
 
 Inter-segment probes (expected: homelab unreachable from gaming, AI port
-reachable, printer reachable only from wifi):
+reachable, printer reachable from wifi on the three allowed ports only):
 
 ```bash
 # from the gaming PC
 ping -c1 <homelab-host>                      # [fails: default deny]
 # 10.30.0.10:8080                             # [connects: allow matrix]
-# from wifi
-curl -sS http://10.40.0.10:7125/printer/info # [connects: printer allow rule]
+```
+
+The printer probes must bind the device. A tailnet laptop routes
+`10.40.0.0/24` through `tailscale0` (table 52), where the generated
+tailnet -> segment allow answers on *every* port — so a plain `curl` proves
+nothing about the `br-wifi` rule:
+
+```bash
+# from wifi, on the LAN path
+curl --interface wlp2s0 -sS http://10.40.0.10:7125/printer/info   # [connects: Moonraker]
+curl --interface wlp2s0 -o /dev/null -w '%{http_code}\n' \
+     http://10.40.0.10:10088/                    # [200: Fluidd]
+curl --interface wlp2s0 -m3 http://10.40.0.10/   # [fails: tcp/80 is not allowed]
+ping -c2 -I wlp2s0 10.40.0.10                    # [fails: no cross-segment ICMP]
 # from gaming or ai
-curl -m3 http://10.40.0.10:7125/printer/info # [fails: leaf segment]
+curl -m3 http://10.40.0.10:7125/printer/info     # [fails: leaf segment]
 ```
 
 Anti-spoof: from a segment, add a foreign source address and try to reach the
