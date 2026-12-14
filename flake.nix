@@ -23,7 +23,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     deploy-rs = {
-      url = "github:serokell/deploy-rs/34e1c5895f8bfd00e2dfb12548c0041407dce717";
+      url = "github:serokell/deploy-rs/0dda8bf218e333833cb7490fab343f86c5e26237";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     disko = {
