@@ -131,8 +131,10 @@ jobs:
           scripts/tests/test-ci-gate.sh
           scripts/tests/test-ci-closure-report.sh
           scripts/tests/test-ci-pr-comment.sh
-      - name: Verify root nixpkgs is aligned with nixos-raspberrypi
-        run: scripts/repin-nixpkgs-from-rpi.sh
+      # Root nixpkgs follows nixos-raspberrypi/nixpkgs, so the vendor cache is
+      # aligned by construction; this guards that the follows stays in place.
+      - name: Verify flake nixpkgs follows nixos-raspberrypi
+        run: scripts/tests/test-flake-inputs.sh
       # Spec 28: keeps an unpinned `k3s`/`kubectl` from shadowing the pinned
       # service package again, and keeps the server oneshot on the service
       # package's kubectl. No cluster access and no secret values.

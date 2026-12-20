@@ -14,6 +14,8 @@
 # Assertions 11-14 (issue #114) pin the build-group split: the changes job
 # publishes the three outputs that scripts/ci-changed-groups.sh computes, each
 # build job gates on its own group, and the classifier suite runs in pin-guard.
+# Assertion 15 pins the offline flake-input guard that replaced the
+# network-dependent repin check.
 #
 # Usage: scripts/tests/test-pr-workflow.sh
 set -euo pipefail
@@ -26,7 +28,7 @@ import os
 import re
 import sys
 
-TOTAL = 14
+TOTAL = 15
 
 
 class YamlError(Exception):
@@ -523,6 +525,19 @@ ok(13, "build-arm gates on needs.changes.outputs.arm")
 if not job_step_runs(jobs.get("pin-guard"), "scripts/tests/test-ci-changed-groups.sh"):
     fail(14, "pin-guard does not run scripts/tests/test-ci-changed-groups.sh")
 ok(14, "pin-guard runs scripts/tests/test-ci-changed-groups.sh")
+
+# 15. pin-guard runs the offline flake-input guard and no longer calls the
+#     live-upstream repin script.
+pin_job = jobs.get("pin-guard")
+if not job_step_runs(pin_job, "scripts/tests/test-flake-inputs.sh"):
+    fail(15, "pin-guard does not run scripts/tests/test-flake-inputs.sh")
+if isinstance(pin_job, dict):
+    for step in pin_job.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        if "repin-nixpkgs-from-rpi.sh" in str(step.get("run") or ""):
+            fail(15, "pin-guard still runs the live-upstream repin check")
+ok(15, "pin-guard runs the offline flake-input guard")
 
 print(f"\nall {TOTAL} pr-workflow assertions passed")
 PY
