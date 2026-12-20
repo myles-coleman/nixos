@@ -2,8 +2,6 @@
   lib,
   stdenv,
   fetchurl,
-  glibc,
-  makeWrapper,
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "opencode";
@@ -27,18 +25,31 @@ stdenv.mkDerivation (finalAttrs: {
   # The tarball's root directory; the executable lives at bin/opencode inside it.
   sourceRoot = "package";
 
-  # Deliberately NOT autoPatchelfHook. The executable is a Bun single-file build:
-  # the JavaScript payload is appended to the ELF, and rewriting the ELF in place
-  # makes Bun stop finding it, so the binary falls back to being plain `bun`
-  # (observed: `--version` printed 1.4.4 instead of opencode's version). The
-  # unmodified binary runs correctly through the NixOS loader, so the wrapper
-  # below does that instead of patching.
-  nativeBuildInputs = [makeWrapper];
-
-  # Not strip: `strip` shrinks the ELF by ~750 bytes and Bun then stops finding
-  # its appended JavaScript payload, so the binary degrades to plain `bun`.
-  # Together with the missing autoPatchelf, this keeps the file byte-identical to
-  # the published tarball.
+  # Deliberately NOT autoPatchelfHook, and deliberately not wrapped through a
+  # manually-invoked ld.so (an earlier version of this derivation did that).
+  # Both rewrite or reroute the ELF's interpreter, and both break the same
+  # thing twice over:
+  #
+  # 1. The executable is a Bun single-file build: the JavaScript payload is
+  #    appended to the ELF, and rewriting the ELF in place (patchelf, strip -
+  #    even strip alone shrinks it by ~750 bytes) makes Bun stop finding the
+  #    payload, so the binary degrades to plain `bun` (observed: `--version`
+  #    printed 1.4.4 instead of opencode's version).
+  # 2. opencode's background service relaunches itself by re-executing
+  #    `/proc/self/exe` with a bare `serve --service` argv. If the process was
+  #    started through a `ld.so --library-path ... libexec/opencode` wrapper,
+  #    `/proc/self/exe` resolves to ld.so itself, not to opencode - the
+  #    relaunch then execs ld.so with no `--library-path` and no target, which
+  #    tries (and fails) to dynamically link a nonexistent file named `serve`
+  #    ("serve: error while loading shared libraries: serve: cannot open
+  #    shared object file").
+  #
+  # So this installs the untouched executable byte-for-byte and leans on
+  # programs.nix-ld (enabled host-wide in the dev-tools aspect) to give the
+  # binary's hardcoded /lib64/ld-linux-x86-64.so.2 interpreter somewhere real
+  # to point to, exactly as a generic non-NixOS distro would. That keeps
+  # /proc/self/exe pointing at the real binary, so opencode's self-relaunch
+  # works too.
   dontStrip = true;
 
   dontConfigure = true;
@@ -46,10 +57,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   installPhase = ''
     runHook preInstall
-    install -Dm0755 bin/opencode $out/libexec/opencode
-
-    makeWrapper "${glibc}/lib64/ld-linux-x86-64.so.2" $out/bin/opencode \
-      --add-flags "--library-path ${glibc}/lib $out/libexec/opencode"
+    install -Dm0755 bin/opencode $out/bin/opencode
     runHook postInstall
   '';
 
