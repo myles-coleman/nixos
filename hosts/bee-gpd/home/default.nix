@@ -140,7 +140,7 @@ in {
         ---
         description: Transcribe a YouTube link, no summary
         ---
-        Call the youtube_transcript tool once with url = "$ARGUMENTS", summary = false, max_chars = 20000.
+        Call the youtube_transcript tool once with url = "$ARGUMENTS", summary = false (no max_chars, so the full transcript is returned).
 
         Then print the transcript block exactly as returned, including its markers. Do not
         summarise it, do not paraphrase it, and do not add commentary before or after.
