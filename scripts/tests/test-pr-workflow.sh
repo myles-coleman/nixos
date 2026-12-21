@@ -14,8 +14,8 @@
 # Assertions 11-14 (issue #114) pin the build-group split: the changes job
 # publishes the three outputs that scripts/ci-changed-groups.sh computes, each
 # build job gates on its own group, and the classifier suite runs in pin-guard.
-# Assertion 15 pins the offline flake-input guard that replaced the
-# network-dependent repin check.
+# Assertions 15-16 pin the offline flake-input guard that replaced the
+# network-dependent repin check, and require repository scripts to be checked out.
 #
 # Usage: scripts/tests/test-pr-workflow.sh
 set -euo pipefail
@@ -28,7 +28,7 @@ import os
 import re
 import sys
 
-TOTAL = 15
+TOTAL = 16
 
 
 class YamlError(Exception):
@@ -538,6 +538,24 @@ if isinstance(pin_job, dict):
         if "repin-nixpkgs-from-rpi.sh" in str(step.get("run") or ""):
             fail(15, "pin-guard still runs the live-upstream repin check")
 ok(15, "pin-guard runs the offline flake-input guard")
+
+# 16. Every job that runs a script from the repository checks it out first.
+# The gate job calls scripts/ci-gate.sh; without a checkout the file is absent
+# and the required gate fails with exit 127 on every PR.
+for job_name, job in jobs.items():
+    if not isinstance(job, dict):
+        continue
+    checked_out = False
+    for step in job.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        uses = str(step.get("uses") or "")
+        if re.fullmatch(r"actions/checkout@v\S+", uses):
+            checked_out = True
+        run = str(step.get("run") or "")
+        if re.search(r"(?:^|\s)(?:\./)?scripts/", run) and not checked_out:
+            fail(16, f"job {job_name!r} runs a repository script before actions/checkout")
+ok(16, "every job that runs a repository script checks it out first")
 
 print(f"\nall {TOTAL} pr-workflow assertions passed")
 PY
