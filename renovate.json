@@ -5,6 +5,7 @@
   "prConcurrentLimit": 3,
   "prHourlyLimit": 5,
   "rebaseWhen": "conflicted",
+  "timezone": "UTC",
   "nix": {
     "enabled": true
   },

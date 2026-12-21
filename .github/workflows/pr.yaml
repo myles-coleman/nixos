@@ -131,6 +131,8 @@ jobs:
           scripts/tests/test-ci-gate.sh
           scripts/tests/test-ci-closure-report.sh
           scripts/tests/test-ci-pr-comment.sh
+      - name: Verify Renovate schedule
+        run: scripts/tests/test-renovate-config.sh
       - name: Verify root nixpkgs is aligned with nixos-raspberrypi
         run: scripts/repin-nixpkgs-from-rpi.sh
       # Spec 28: keeps an unpinned `k3s`/`kubectl` from shadowing the pinned

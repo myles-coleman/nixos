@@ -98,6 +98,10 @@ nix flake update     # bump flake inputs
 alejandra .          # format Nix (never nixfmt)
 ```
 
+Renovate runs weekly. Pinned-revision inputs get one digest PR each, while
+branch-tracking inputs (`nixpkgs-unstable`, root `nixpkgs`, `home-manager`, ...)
+ride a single lock-file-maintenance PR powered by `nix flake update`.
+
 ## Docs
 
 - `AGENTS.md` — conventions and guardrails for contributors and agents
