@@ -42,6 +42,15 @@
   aiHost = (builtins.head aiSegment.staticLeases).Address;
   aiPort = 8080;
 
+  # The printer's address also comes from its segment's static lease.
+  printerSegment = lib.findFirst (s: s.name == "printer") (throw "segments.nix: no `printer` segment in the matrix") segments;
+  printerHost = (builtins.head printerSegment.staticLeases).Address;
+
+  # The cluster's external-proxy pod runs on a k3s node and its egress is
+  # SNATed to that node's address. Keep the allowance to node0-node4: the
+  # homelab host, PiKVM and the tainted sandbox-node (.146) stay denied.
+  k3sNodeAddresses = ["10.0.0.140" "10.0.0.141" "10.0.0.142" "10.0.0.143" "10.0.0.144"];
+
   # The Vault's own services that a segment client is allowed to reach.
   # 80/443 are the Pi-hole admin UI, 22 is key-only SSH, 53 DNS, 67 DHCP,
   # 123 NTP; ICMP for path MTU and reachability.
@@ -131,9 +140,14 @@ in {
         iifname "br-gaming" oifname "br-ai" ip daddr ${aiHost} tcp dport ${toString aiPort} accept comment "gaming to AI inference (tcp/${toString aiPort})"
 
         # Owner devices on the WiFi segment drive the 3D printer. Nothing else
-        # may: the printer segment is a leaf, and its only inbound path is from
-        # a laptop running the slicer or the Fluidd UI.
+        # may except the cluster reverse proxy, which needs the Fluidd port
+        # behind printer.cowlab.org: the printer segment is a leaf and has no
+        # other inbound path.
         iifname "br-wifi" oifname "br-printer" tcp dport { 22, 7125, 10088 } accept comment "wifi to printer (SSH, Moonraker, Fluidd)"
+        # Traefik reaches the printer through the external-proxy pod; its
+        # egress is SNATed to the k3s node address. Only tcp/10088, only the
+        # printer address, and never from sandbox-node or other homelab hosts.
+        iifname "br-homelab" oifname "br-printer" ip saddr { ${concatStringsSep ", " k3sNodeAddresses} } ip daddr ${printerHost} tcp dport 10088 accept comment "k3s nodes to printer Fluidd (external-proxy)"
 
         # Tailscale transport between segments (udp/41641). Without it every
         # cross-segment tailnet pair falls back to DERP: the AI host to a
