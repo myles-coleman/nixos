@@ -37,9 +37,13 @@ in {
         network
         dev-tools
         gaming
-        nvidia
         unstable
       ]);
+    # The `nvidia` aspect (services.xserver.videoDrivers = ["nvidia"],
+    # hardware.nvidia.open) pulled the proprietary driver .run file on every
+    # kernel bump, but egpu.nix is already disabled above (eGPU not attached)
+    # and blacklists the nvidia kernel modules at boot. Nothing on this host
+    # uses the nvidia driver; re-add the aspect if the eGPU comes back.
 
     # MagicDNS. The transcriber is reached as
     # https://bee-gpu-server.tail6d2e9b.ts.net, and without this the name does
