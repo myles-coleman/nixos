@@ -131,6 +131,8 @@ jobs:
           scripts/tests/test-ci-gate.sh
           scripts/tests/test-ci-closure-report.sh
           scripts/tests/test-ci-pr-comment.sh
+      - name: Verify Renovate schedule
+        run: scripts/tests/test-renovate-config.sh
       # Root nixpkgs follows nixos-raspberrypi/nixpkgs, so the vendor cache is
       # aligned by construction; this guards that the follows stays in place.
       - name: Verify flake nixpkgs follows nixos-raspberrypi

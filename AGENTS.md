@@ -31,7 +31,11 @@ hosts, managed with flakes and home-manager.
 - **Other hosts**: every other host is built and deployed by CI — merge to `main` for `homelab` and `bee-gpu-server`, `workflow_dispatch` for `protecli-vault`, `pikvm` and the RPi fleet — or by `nix run .#deploy -- .#<host> --skip-checks -- -L`, never by this script.
 - **Update flake inputs**: `nix flake update`. Root `nixpkgs` follows
   `nixos-raspberrypi/nixpkgs`, so bump `nixos-raspberrypi` to move both; never give
-  root `nixpkgs` its own URL or a separate update.
+  root `nixpkgs` its own URL or a separate update. Renovate runs weekly:
+  pinned-rev inputs (deploy-rs, microvm) get per-input digest PRs, and
+  branch-tracking inputs ride one lock-file-maintenance PR (`nix flake update`).
+  Its workflow cron must stay inside the `schedule:weekly` window in
+  `renovate.json`.
 - **Format code**: `alejandra .` (never use nixfmt)
 - **Deploy a host**: `nix run .#deploy -- .#<host> --skip-checks -- -L` (deploy-rs; server hosts only; `--skip-checks` avoids building `pikvm`'s aarch64 kernel on x86_64 — validate schema with `nix flake check --no-build`). The k3s nodes and `rpi3` are manual (`workflow_dispatch`) only, reached over the LAN as `pi@10.0.0.140`–`144` and `bee@10.0.0.145`.
 
