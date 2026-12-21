@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SCRIPT="$ROOT/scripts/ci-gate.sh"
 
-TOTAL=8
+TOTAL=9
 n=0
 
 fail() { printf 'FAIL %s/%s - %s\n' "$1" "$TOTAL" "$2" >&2; exit 1; }
@@ -37,6 +37,7 @@ expect_fail() { # label args...
 expect_ok "six successes pass" success success success success success success
 expect_ok "a skipped job passes" success skipped success success success success
 expect_ok "every job skipped passes" skipped skipped skipped skipped skipped skipped
+expect_ok "empty affected builds skip while guards pass" skipped skipped skipped success success skipped
 
 expect_fail "one failure fails" success failure success success success success
 expect_fail "a cancelled job fails" success cancelled success success success success

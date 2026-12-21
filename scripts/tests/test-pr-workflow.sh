@@ -30,7 +30,7 @@ import os
 import re
 import sys
 
-TOTAL = 17
+TOTAL = 19
 
 
 class YamlError(Exception):
@@ -492,15 +492,26 @@ def job_step_runs(job, needle):
     return False
 
 
-# 11. The changes job publishes the code, x86 and arm outputs from one filter step.
+# 11. The changes job publishes code plus the planner's per-host matrix outputs.
 changes = jobs.get("changes")
 if not isinstance(changes, dict):
     fail(11, "pr.yaml has no changes job")
 change_outputs = changes.get("outputs")
 if not isinstance(change_outputs, dict):
     fail(11, "the changes job declares no outputs")
-for key in ("code", "x86", "arm"):
-    want = "${{ steps.filter.outputs." + key + " }}"
+if change_outputs.get("code") != "${{ steps.filter.outputs.code }}":
+    fail(11, f"changes.outputs.code is {change_outputs.get('code')!r}")
+for key in (
+    "matrix",
+    "x86_matrix",
+    "arm_matrix",
+    "has_hosts",
+    "has_x86",
+    "has_arm",
+    "server_hosts",
+    "has_server_hosts",
+):
+    want = "${{ steps.plan.outputs." + key + " }}"
     if change_outputs.get(key) != want:
         fail(
             11,
@@ -508,21 +519,33 @@ for key in ("code", "x86", "arm"):
         )
 if not job_step_runs(changes, "scripts/ci-changed-groups.sh"):
     fail(11, "the changes job does not run scripts/ci-changed-groups.sh")
-ok(11, "the changes job publishes code, x86 and arm from steps.filter")
+if not job_step_runs(changes, "scripts/ci-affected-hosts.sh"):
+    fail(11, "the changes job does not run scripts/ci-affected-hosts.sh")
+ok(11, "the changes job publishes code and the planner's matrix outputs")
 
-# 12. build-x86 gates on the x86 output, not the code output.
+# 12. build-x86 gates on has_x86 and consumes the per-host x86 matrix.
 build_x86 = jobs.get("build-x86")
 x86_if = str((build_x86 or {}).get("if") or "") if isinstance(build_x86, dict) else ""
-if "needs.changes.outputs.x86" not in x86_if:
-    fail(12, f"build-x86 if is {x86_if!r}, expected it to reference needs.changes.outputs.x86")
-ok(12, "build-x86 gates on needs.changes.outputs.x86")
+if "needs.changes.outputs.has_x86" not in x86_if:
+    fail(12, f"build-x86 if is {x86_if!r}, expected it to reference needs.changes.outputs.has_x86")
+x86_strategy = (build_x86 or {}).get("strategy") if isinstance(build_x86, dict) else None
+x86_matrix = (x86_strategy or {}).get("matrix") if isinstance(x86_strategy, dict) else None
+x86_include = x86_matrix.get("include") if isinstance(x86_matrix, dict) else None
+if x86_include != "${{ fromJSON(needs.changes.outputs.x86_matrix) }}":
+    fail(12, f"build-x86 matrix include is {x86_include!r}, expected fromJSON(x86_matrix)")
+ok(12, "build-x86 gates on has_x86 and consumes the per-host x86 matrix")
 
-# 13. build-arm gates on the arm output.
+# 13. build-arm gates on has_arm and consumes the selected ARM matrix.
 build_arm = jobs.get("build-arm")
 arm_if = str((build_arm or {}).get("if") or "") if isinstance(build_arm, dict) else ""
-if "needs.changes.outputs.arm" not in arm_if:
-    fail(13, f"build-arm if is {arm_if!r}, expected it to reference needs.changes.outputs.arm")
-ok(13, "build-arm gates on needs.changes.outputs.arm")
+if "needs.changes.outputs.has_arm" not in arm_if:
+    fail(13, f"build-arm if is {arm_if!r}, expected it to reference needs.changes.outputs.has_arm")
+arm_strategy = (build_arm or {}).get("strategy") if isinstance(build_arm, dict) else None
+arm_matrix = (arm_strategy or {}).get("matrix") if isinstance(arm_strategy, dict) else None
+arm_include = arm_matrix.get("include") if isinstance(arm_matrix, dict) else None
+if arm_include != "${{ fromJSON(needs.changes.outputs.arm_matrix) }}":
+    fail(13, f"build-arm matrix include is {arm_include!r}, expected fromJSON(arm_matrix)")
+ok(13, "build-arm gates on has_arm and consumes the selected ARM matrix")
 
 # 14. pin-guard runs the classifier suite alongside the other text-only checks.
 if not job_step_runs(jobs.get("pin-guard"), "scripts/tests/test-ci-changed-groups.sh"):
@@ -608,6 +631,18 @@ if not plan_ran_script:
 if not plan_checkout:
     fail(17, "deploy.yaml plan has no actions/checkout step")
 ok(17, "deploy.yaml plan checks out the repository before running the deploy matrix script")
+
+# 18. The planning job materializes the base worktree and prefilters changed paths.
+if not job_step_runs(changes, "git worktree add"):
+    fail(18, "the changes job does not create a base worktree for derivation comparison")
+if not job_step_runs(changes, "scripts/ci-path-candidates.sh"):
+    fail(18, "the changes job does not run scripts/ci-path-candidates.sh")
+ok(18, "the changes job creates the base worktree and prefilters candidate hosts")
+
+# 19. No hard-coded host arrays remain in the PR matrices.
+if re.search(r"(?m)^\s*host:\s*\[", pr_text):
+    fail(19, "pr.yaml still has a hard-coded host matrix array")
+ok(19, "pr.yaml has no hard-coded host matrix arrays")
 
 print(f"\nall {TOTAL} pr-workflow assertions passed")
 PY
