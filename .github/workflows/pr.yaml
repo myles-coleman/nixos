@@ -30,7 +30,12 @@ jobs:
         run: |
           set -euo pipefail
           base="origin/${{ github.base_ref }}"
-          git fetch --no-tags origin "${{ github.base_ref }}" --depth=1
+          # Refetch the base branch with full history. Do NOT use `--depth=1`:
+          # a shallow fetch writes a shallow boundary that can leave HEAD's
+          # merge-base unreachable from origin/main, making `...HEAD` fail with
+          # "no merge base" on PRs whose base moved.
+          git fetch --no-tags origin \
+            "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
           changed=$(git diff --name-only "$base"...HEAD)
           # Issue #114: classify into code / x86 / arm. An unrecognised path
           # builds both groups, so a stale pattern over-builds, never skips.

@@ -14,8 +14,10 @@
 # Assertions 11-14 (issue #114) pin the build-group split: the changes job
 # publishes the three outputs that scripts/ci-changed-groups.sh computes, each
 # build job gates on its own group, and the classifier suite runs in pin-guard.
-# Assertions 15-16 pin the offline flake-input guard that replaced the
-# network-dependent repin check, and require repository scripts to be checked out.
+# Assertions 15-17 pin the offline flake-input guard that replaced the
+# network-dependent repin check, require repository scripts to be checked out
+# in both PR and Deploy workflows, and forbid shallow-fetching the base branch
+# (which breaks the merge base the classifier diffs against).
 #
 # Usage: scripts/tests/test-pr-workflow.sh
 set -euo pipefail
@@ -28,7 +30,7 @@ import os
 import re
 import sys
 
-TOTAL = 16
+TOTAL = 17
 
 
 class YamlError(Exception):
@@ -233,6 +235,7 @@ def parse_yaml(text):
 root = sys.argv[1]
 workflows = os.path.join(root, ".github", "workflows")
 pr_path = os.path.join(workflows, "pr.yaml")
+deploy_path = os.path.join(workflows, "deploy.yaml")
 comment_path = os.path.join(workflows, "pr-comment.yaml")
 lock_path = os.path.join(workflows, "actions.lock")
 
@@ -539,23 +542,46 @@ if isinstance(pin_job, dict):
             fail(15, "pin-guard still runs the live-upstream repin check")
 ok(15, "pin-guard runs the offline flake-input guard")
 
-# 16. Every job that runs a script from the repository checks it out first.
-# The gate job calls scripts/ci-gate.sh; without a checkout the file is absent
-# and the required gate fails with exit 127 on every PR.
-for job_name, job in jobs.items():
-    if not isinstance(job, dict):
-        continue
-    checked_out = False
-    for step in job.get("steps") or []:
-        if not isinstance(step, dict):
+# 16. Every job in the PR and Deploy workflows that runs a repository script
+# checks it out first. The gate job calls scripts/ci-gate.sh and Deploy's plan
+# job calls scripts/ci-deploy-matrix.sh; without a checkout the scripts are
+# absent and the job fails before doing anything.
+deploy_text = read(deploy_path, 16, "deploy.yaml")
+deploy = parse(deploy_path, deploy_text, 16, "deploy.yaml")
+deploy_jobs = deploy.get("jobs") if isinstance(deploy, dict) else None
+if not isinstance(deploy_jobs, dict):
+    fail(16, "deploy.yaml has no jobs mapping")
+for label, jobs_map in (("pr.yaml", jobs), ("deploy.yaml", deploy_jobs)):
+    for job_name, job in jobs_map.items():
+        if not isinstance(job, dict):
             continue
-        uses = str(step.get("uses") or "")
-        if re.fullmatch(r"actions/checkout@v\S+", uses):
-            checked_out = True
-        run = str(step.get("run") or "")
-        if re.search(r"(?:^|\s)(?:\./)?scripts/", run) and not checked_out:
-            fail(16, f"job {job_name!r} runs a repository script before actions/checkout")
-ok(16, "every job that runs a repository script checks it out first")
+        checked_out = False
+        for step in job.get("steps") or []:
+            if not isinstance(step, dict):
+                continue
+            uses = str(step.get("uses") or "")
+            if re.fullmatch(r"actions/checkout@v\S+", uses):
+                checked_out = True
+            run = str(step.get("run") or "")
+            if re.search(r"(?:^|\s)(?:\./)?scripts/", run) and not checked_out:
+                fail(16, f"{label} job {job_name!r} runs a repository script before actions/checkout")
+ok(16, "every PR and Deploy job that runs a repository script checks it out first")
+
+# 17. The changes job must not shallow-fetch the base branch. `--depth=1` can
+# leave the PR merge commit with no merge base against origin/main, turning the
+# classifier's `git diff base...HEAD` into "fatal: no merge base".
+detect_runs = []
+for step in changes.get("steps") or []:
+    if not isinstance(step, dict):
+        continue
+    run = str(step.get("run") or "")
+    if "scripts/ci-changed-groups.sh" in run:
+        detect_runs.append(run)
+if not detect_runs:
+    fail(17, "the changes job has no step that runs scripts/ci-changed-groups.sh")
+if any(re.search(r"--depth(?:=|\s)", run) for run in detect_runs):
+    fail(17, "the changes job shallow-fetches the base branch; drop --depth so the merge base survives")
+ok(17, "the changes job fetches the base branch without shallow depth")
 
 print(f"\nall {TOTAL} pr-workflow assertions passed")
 PY
