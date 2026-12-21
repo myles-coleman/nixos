@@ -217,7 +217,7 @@ database on homelab, not in this repository.
 ### 4. WiFi
 
 ```bash
-iw dev wlp7s0 info                           # [type AP, ssid beans-test, channel 149, master br-wifi]
+iw dev wlp7s0 info                           # [type AP, ssid beans-test, channel 149 (40MHz, center 151), master br-wifi]
 systemctl is-active hostapd                  # [active]
 networkctl status br-wifi                    # [DHCPServer active; a 10.50.0.x lease]
 ```
@@ -352,8 +352,8 @@ clients.
   (`bridge-netfilter-off.service`) because Docker loads it and it would feed
   each bridge's L2 frames to the routed `forward` chain (policy drop). Each
   bridge is one flat L2 domain; the L3 rules cover everything routed.
-- **WiFi**: QCA6174A-5, 5 GHz only, `beans-test`, WPA3-SAE, channel 149, 80 MHz
-  (`ap_isolate=1`). 6.18 needs `cfg80211.ieee80211_regdom=US` plus
+- **WiFi**: QCA6174A-5, 5 GHz only, `beans-test`, WPA3-SAE, channel 149, 40 MHz
+  (center 151; `ap_isolate=1`). 6.18 needs `cfg80211.ieee80211_regdom=US` plus
   `ath10k-regdomain.service` before hostapd starts (the phy registers under the
   world domain otherwise and 5 GHz becomes NO-IR). 2.4 GHz-only clients (rpi3)
   need wire.

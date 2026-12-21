@@ -41,17 +41,20 @@ in {
       # profile in hosts/rpi3/default.nix. Wire it instead.
       band = "5g";
       countryCode = "US";
-      # UNII-3, explicitly non-DFS. 80MHz spans channels 149-161, whose
-      # centre segment index is 155. Avoid UNII-2/2C: DFS means radar
-      # detection can drop the AP.
+      # UNII-3, explicitly non-DFS. 40MHz uses channels 149-153 (centre 151):
+      # narrower than the 80MHz span (149-161) that overlapped neighbours on
+      # 157, and ~3dB more SNR at the cell edge for phones leaving the room.
+      # Avoid UNII-2/2C: DFS means radar detection can drop the AP.
       channel = 149;
-      # HT40 is a prerequisite for an 80MHz VHT channel. The module's default
+      # HT40 is a prerequisite for a 40MHz VHT channel. The module's default
       # is a bare "HT40" token that hostapd ignores, so name the direction:
-      # primary 149, secondary above.
+      # primary 149, secondary above (153).
       wifi4.capabilities = ["HT40+" "SHORT-GI-20" "SHORT-GI-40"];
       wifi5 = {
         enable = true;
-        operatingChannelWidth = "80";
+        # "20or40" maps to vht_oper_chwidth=0 (20 or 40MHz); the module has no
+        # literal "40" enum value.
+        operatingChannelWidth = "20or40";
       };
       # 802.11ac card — advertising HE would make hostapd reject the config.
       wifi6.enable = false;
@@ -60,8 +63,8 @@ in {
         # and its own networkd DHCP scope. networkd never matches wlp7s0.
         bridge = "br-wifi";
         # The NixOS module emits vht_oper_chwidth but not the centre segment
-        # index, and hostapd needs both for 80MHz.
-        vht_oper_centr_freq_seg0_idx = 155;
+        # index; 149+153 has centre channel 151.
+        vht_oper_centr_freq_seg0_idx = 151;
       };
       networks."${interface}" = {
         ssid = ssid;
