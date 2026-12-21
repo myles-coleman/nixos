@@ -114,19 +114,23 @@ for needle, label in (
         fail(4, f"cache.yaml is missing {label} ({needle!r})")
 ok(4, "cache.yaml configures nixos-monorepo with CACHIX_AUTH_TOKEN and useDaemon: false")
 
-# 5. The matrix comes from the tested script and gates the build job on has_hosts.
+# 5. The grouped plan comes from the tested shared planner and gates builds on has_groups.
 for needle, label in (
-    ("scripts/ci-cache-matrix.sh", "cache matrix script"),
-    ("matrix: ${{ steps.gen.outputs.matrix }}", "matrix output"),
-    ("has_hosts: ${{ steps.gen.outputs.has_hosts }}", "has_hosts output"),
-    ("fromJSON(needs.matrix.outputs.matrix)", "fromJSON matrix consumption"),
-    ("needs.matrix.outputs.has_hosts == 'true'", "has_hosts build gate"),
+    ("scripts/ci-cache-plan.sh", "cache plan script"),
+    ("groups: ${{ steps.gen.outputs.groups }}", "groups output"),
+    ("has_groups: ${{ steps.gen.outputs.has_groups }}", "has_groups output"),
+    ("fromJSON(needs.matrix.outputs.groups)", "fromJSON group consumption"),
+    ("needs.matrix.outputs.has_groups == 'true'", "has_groups build gate"),
 ):
     if needle not in cache_text:
         fail(5, f"cache.yaml is missing {label} ({needle!r})")
+plan_text = read(os.path.join(root, "scripts", "ci-cache-plan.sh"), 5, "scripts/ci-cache-plan.sh")
+for needle in ("ci-affected-hosts.sh", "ci-build-matrix.sh"):
+    if needle not in plan_text:
+        fail(5, f"scripts/ci-cache-plan.sh does not use {needle}")
 if not re.search(r"actions/checkout@v\S+", section(cache_text, "jobs") or ""):
     fail(5, "cache.yaml jobs do not check out the repository")
-ok(5, "cache.yaml runs the matrix script, publishes matrix/has_hosts, and gates builds on has_hosts")
+ok(5, "cache.yaml runs the shared planner/grouping and gates builds on has_groups")
 
 # 6. No workflow uses pull_request_target, and only deploy/cache reference the Cachix token.
 all_workflow_paths = sorted(glob.glob(os.path.join(workflows, "*.y*ml")))

@@ -30,7 +30,7 @@ import os
 import re
 import sys
 
-TOTAL = 19
+TOTAL = 21
 
 
 class YamlError(Exception):
@@ -517,10 +517,14 @@ for key in (
             11,
             f"changes.outputs.{key} is {change_outputs.get(key)!r}, expected {want!r}",
         )
+if change_outputs.get("arm_groups") != "${{ steps.groups.outputs.arm_groups }}":
+    fail(11, f"changes.outputs.arm_groups is {change_outputs.get('arm_groups')!r}")
 if not job_step_runs(changes, "scripts/ci-changed-groups.sh"):
     fail(11, "the changes job does not run scripts/ci-changed-groups.sh")
 if not job_step_runs(changes, "scripts/ci-affected-hosts.sh"):
     fail(11, "the changes job does not run scripts/ci-affected-hosts.sh")
+if not job_step_runs(changes, "scripts/ci-build-matrix.sh"):
+    fail(11, "the changes job does not run scripts/ci-build-matrix.sh")
 ok(11, "the changes job publishes code and the planner's matrix outputs")
 
 # 12. build-x86 gates on has_x86 and consumes the per-host x86 matrix.
@@ -543,9 +547,9 @@ if "needs.changes.outputs.has_arm" not in arm_if:
 arm_strategy = (build_arm or {}).get("strategy") if isinstance(build_arm, dict) else None
 arm_matrix = (arm_strategy or {}).get("matrix") if isinstance(arm_strategy, dict) else None
 arm_include = arm_matrix.get("include") if isinstance(arm_matrix, dict) else None
-if arm_include != "${{ fromJSON(needs.changes.outputs.arm_matrix) }}":
-    fail(13, f"build-arm matrix include is {arm_include!r}, expected fromJSON(arm_matrix)")
-ok(13, "build-arm gates on has_arm and consumes the selected ARM matrix")
+if arm_include != "${{ fromJSON(needs.changes.outputs.arm_groups) }}":
+    fail(13, f"build-arm matrix include is {arm_include!r}, expected fromJSON(arm_groups)")
+ok(13, "build-arm gates on has_arm and consumes the grouped ARM matrix")
 
 # 14. pin-guard runs the classifier suite alongside the other text-only checks.
 if not job_step_runs(jobs.get("pin-guard"), "scripts/tests/test-ci-changed-groups.sh"):
@@ -643,6 +647,42 @@ ok(18, "the changes job creates the base worktree and prefilters candidate hosts
 if re.search(r"(?m)^\s*host:\s*\[", pr_text):
     fail(19, "pr.yaml still has a hard-coded host matrix array")
 ok(19, "pr.yaml has no hard-coded host matrix arrays")
+
+# 20. closure-diff only runs for affected auto-deploy server hosts and uses that list.
+closure_if = str((closure or {}).get("if") or "") if isinstance(closure, dict) else ""
+if "needs.changes.outputs.has_server_hosts == 'true'" not in closure_if:
+    fail(20, f"closure-diff if is {closure_if!r}, expected has_server_hosts gate")
+diff_step = None
+for step in closure.get("steps") or []:
+    if isinstance(step, dict) and step.get("id") == "diff":
+        diff_step = step
+        break
+if not isinstance(diff_step, dict):
+    fail(20, "closure-diff has no diff step")
+diff_env = diff_step.get("env") or {}
+if str(diff_env.get("SERVER_HOSTS") or "") != "${{ needs.changes.outputs.server_hosts }}":
+    fail(20, f"closure-diff SERVER_HOSTS env is {diff_env.get('SERVER_HOSTS')!r}")
+diff_run = str(diff_step.get("run") or "")
+if 'HOSTS="${SERVER_HOSTS:' not in diff_run:
+    fail(20, "closure-diff diff step does not loop over SERVER_HOSTS")
+if 'HOSTS="homelab bee-gpu-server protecli-vault"' in diff_run:
+    fail(20, "closure-diff still hard-codes the server host list")
+ok(20, "closure-diff gates on has_server_hosts and loops only affected server hosts")
+
+# 21. build-arm builds a group's hosts in one shared job/store via one nix build.
+arm_step = None
+for step in (build_arm or {}).get("steps") or []:
+    if isinstance(step, dict) and "nix build" in str(step.get("run") or ""):
+        arm_step = step
+        break
+if not isinstance(arm_step, dict):
+    fail(21, "build-arm has no shared nix build step")
+arm_env = arm_step.get("env") or {}
+if "matrix.hosts" not in str(arm_env.get("HOSTS") or ""):
+    fail(21, f"build-arm HOSTS env is {arm_env.get('HOSTS')!r}, expected join(matrix.hosts, ...)")
+if "attrs+=(" not in str(arm_step.get("run") or ""):
+    fail(21, "build-arm does not collect all group hosts into one nix build invocation")
+ok(21, "build-arm builds all hosts in a group in one shared nix build invocation")
 
 print(f"\nall {TOTAL} pr-workflow assertions passed")
 PY

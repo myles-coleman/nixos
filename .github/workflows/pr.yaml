@@ -21,6 +21,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       x86_matrix: ${{ steps.plan.outputs.x86_matrix }}
       arm_matrix: ${{ steps.plan.outputs.arm_matrix }}
+      arm_groups: ${{ steps.groups.outputs.arm_groups }}
       has_hosts: ${{ steps.plan.outputs.has_hosts }}
       has_x86: ${{ steps.plan.outputs.has_x86 }}
       has_arm: ${{ steps.plan.outputs.has_arm }}
@@ -69,6 +70,11 @@ jobs:
             --base "$base_dir" \
             --head . \
             --candidates-file "${RUNNER_TEMP}/candidates.txt" >> "$GITHUB_OUTPUT"
+      - name: Group affected ARM hosts
+        id: groups
+        env:
+          PLAN_MATRIX: ${{ steps.plan.outputs.matrix }}
+        run: printf '%s' "$PLAN_MATRIX" | scripts/ci-build-matrix.sh >> "$GITHUB_OUTPUT"
 
   build-x86:
     needs: changes
@@ -110,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.arm_matrix) }}
+        include: ${{ fromJSON(needs.changes.outputs.arm_groups) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
@@ -134,11 +140,16 @@ jobs:
         with:
           name: nixos-monorepo
           useDaemon: true
-      - name: Build ${{ matrix.host }}
+      - name: Build ${{ matrix.label }}
+        env:
+          HOSTS: ${{ join(matrix.hosts, ' ') }}
         run: |
-          nix run nixpkgs#nix-fast-build -- \
-            --flake .#packages.${{ matrix.system }}.${{ matrix.host }} \
-            --skip-cached --no-nom
+          set -euo pipefail
+          attrs=()
+          for host in $HOSTS; do
+            attrs+=(".#packages.${{ matrix.system }}.${host}")
+          done
+          nix build --no-link --print-out-paths "${attrs[@]}"
 
   pin-guard:
     needs: changes
@@ -165,6 +176,7 @@ jobs:
           scripts/tests/test-ci-host-facts.sh
           scripts/tests/test-ci-path-candidates.sh
           scripts/tests/test-ci-affected-hosts.sh
+          scripts/tests/test-ci-build-matrix.sh
           scripts/tests/test-ci-cache-workflow.sh
           scripts/tests/test-ci-cache-matrix.sh
           scripts/tests/test-ci-image-matrix.sh
@@ -202,7 +214,7 @@ jobs:
 
   closure-diff:
     needs: [changes, build-x86]
-    if: needs.changes.outputs.code == 'true' && needs.build-x86.result == 'success' && github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.has_server_hosts == 'true' && needs.build-x86.result == 'success' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -237,10 +249,12 @@ jobs:
       - name: Build and diff base vs PR closures
         id: diff
         shell: bash
+        env:
+          SERVER_HOSTS: ${{ needs.changes.outputs.server_hosts }}
         run: |
           set +e
           # Server hosts only: desktops (bee-pc/bee-gpd) never auto-deploy.
-          HOSTS="homelab bee-gpu-server protecli-vault"
+          HOSTS="${SERVER_HOSTS:?server host list is empty}"
           DIFF_DIR=$(mktemp -d)
 
           # Materialise the base revision as a detached worktree so both closures can

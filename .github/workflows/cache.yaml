@@ -29,30 +29,38 @@ jobs:
     permissions:
       contents: read
     outputs:
-      matrix: ${{ steps.gen.outputs.matrix }}
-      has_hosts: ${{ steps.gen.outputs.has_hosts }}
+      groups: ${{ steps.gen.outputs.groups }}
+      has_groups: ${{ steps.gen.outputs.has_groups }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
         with:
           fetch-depth: 0
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31.10.3
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://nixos-raspberrypi.cachix.org
+            extra-trusted-public-keys = nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI=
       - name: Build cache matrix
         id: gen
         env:
           EVENT: ${{ github.event_name }}
           INPUT_HOSTS: ${{ github.event.inputs.hosts }}
-        run: scripts/ci-cache-matrix.sh >> "$GITHUB_OUTPUT"
+          BASE_SHA: ${{ github.event.before }}
+        run: scripts/ci-cache-plan.sh >> "$GITHUB_OUTPUT"
 
   build:
     needs: matrix
-    if: needs.matrix.outputs.has_hosts == 'true'
+    if: needs.matrix.outputs.has_groups == 'true'
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+        include: ${{ fromJSON(needs.matrix.outputs.groups) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
@@ -78,8 +86,13 @@ jobs:
           # Push synchronously at the post-step: unlike the daemon, this cannot
           # fail a successful build with the known `cachix daemon stop` exit 3.
           useDaemon: false
-      - name: Build ${{ matrix.host }}
+      - name: Build ${{ matrix.label }}
+        env:
+          HOSTS: ${{ join(matrix.hosts, ' ') }}
         run: |
-          nix run nixpkgs#nix-fast-build -- \
-            --flake .#packages.${{ matrix.system }}.${{ matrix.host }} \
-            --skip-cached --no-nom
+          set -euo pipefail
+          attrs=()
+          for host in $HOSTS; do
+            attrs+=(".#packages.${{ matrix.system }}.${host}")
+          done
+          nix build --no-link --print-out-paths "${attrs[@]}"
