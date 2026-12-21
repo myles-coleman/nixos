@@ -146,7 +146,9 @@ listed without `k3s-common`. The RPi host-aspect shape differs from the x86 shap
 in that it has **no `hardware-configuration.nix`** — vendor board/kernel modules
 (`raspberry-pi-5.base`, `page-size-16k`, `raspberry-pi-3.base`, `sd-image`) are
 plain host imports or live inside `rpi-base`, and `specialArgs = inputs` is
-retained on the vendor `nixos-raspberrypi.lib.nixosSystem` calls. `disko-config.nix`
+retained on the vendor `nixos-raspberrypi.lib.nixosSystem` calls. `rpi-base` also
+configures the monorepo, vendor, and default Nix substituters for the k3s nodes;
+`pikvm` and `rpi3` set the same caches in their host configs. `disko-config.nix`
 and `modules/sops.nix` remain plain host imports.
 
 Still out of scope:
@@ -156,7 +158,7 @@ Still out of scope:
 - migrating `pikvm`, which is aarch64 but not on the vendor
   `nixos-raspberrypi` library (it uses the plain `nixpkgs.lib.nixosSystem` path);
 - a synthetic aarch64 `all-aspects` check — dropped as non-composable and
-  redundant with the `build-arm` lane that builds every RPi host;
+  redundant with the `build-arm` lane that builds affected RPi hosts in grouped jobs;
 - a typed `configurations.nixos.<host>.module` registry (spec 14's
   `flake.modules.nixos.<host>` shape is retained for all hosts); this is a
   possible future spec.

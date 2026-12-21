@@ -27,7 +27,8 @@ hosts, managed with flakes and home-manager.
 - **Rebuild flags**: `--dry-run` builds without activating; `--boot` installs the new generation for the next boot instead of switching now; `--force` skips both change detection and the untracked-Nix-file guard; `--host <name>` builds for `<name>` instead of this machine's hostname (still limited to `bee-pc`/`bee-gpd`); `rebuild --help` prints the usage.
 - **Rebuild logs**: `${XDG_STATE_HOME:-$HOME/.local/state}/nixos-rebuild/<tree>-<timestamp>.log`, with `last.log` beside it pointing at the newest run.
 - **Rebuild tests**: `scripts/tests/test-rebuild.sh` is the suite for that contract (stubbed `PATH`, throwaway git fixtures, no Nix); it runs in CI's `pin-guard` job.
-- **CI helper scripts**: logic that the workflows decide lives in `scripts/ci-*.sh` (deploy matrix, image matrix and tag table, required-jobs gate, closure-diff comment, sticky PR comment), with offline suites in `scripts/tests/test-ci-*.sh` that also run in `pin-guard`. A `run:` block longer than a few lines belongs there rather than in the YAML.
+- **CI helper scripts**: logic that the workflows decide lives in `scripts/ci-*.sh` (host facts, deploy matrix, path candidates, affected-host planner, grouped build matrix, cache matrix/plan, image matrix and tag table, required-jobs gate, closure-diff comment, sticky PR comment), with offline suites in `scripts/tests/test-ci-*.sh` that also run in `pin-guard`. `test-arm-substituters.sh` pins the ARM cache settings. A `run:` block longer than a few lines belongs there rather than in the YAML.
+- **CI cache warmer**: `.github/workflows/cache.yaml` runs on `push: main` and `workflow_dispatch` (input `hosts=all` or a host list) and pushes built closures to `nixos-monorepo` with `CACHIX_AUTH_TOKEN`. Main pushes compare against the previous main commit and skip unchanged hosts; PR workflows stay secret-free.
 - **Other hosts**: every other host is built and deployed by CI — merge to `main` for `homelab` and `bee-gpu-server`, `workflow_dispatch` for `protecli-vault`, `pikvm` and the RPi fleet — or by `nix run .#deploy -- .#<host> --skip-checks -- -L`, never by this script.
 - **Update flake inputs**: `nix flake update`. Root `nixpkgs` follows
   `nixos-raspberrypi/nixpkgs`, so bump `nixos-raspberrypi` to move both; never give
@@ -162,9 +163,10 @@ identity.
   support is marked experimental, so review an actions PR as two files: the workflow and
   `actions.lock`.
 - The extension itself is pinned in `verify-lockfile.yml`; Renovate bumps that tag too.
-- `pin-guard` asserts the model for `pr.yaml` and `pr-comment.yaml` in
-  `scripts/tests/test-pr-workflow.sh`: every `uses:` must be a tag with a matching
-  `actions.lock` entry carrying a commit, `owner_id` and `repo_id`.
+- `pin-guard` asserts the model for `pr.yaml`, `pr-comment.yaml`, and `cache.yaml` in
+  `scripts/tests/test-pr-workflow.sh` and `scripts/tests/test-ci-cache-workflow.sh`:
+  every `uses:` must be a tag with a matching `actions.lock` entry carrying a commit,
+  `owner_id` and `repo_id`.
 
 ## Guardrails
 
@@ -177,5 +179,6 @@ identity.
 - Test with `--dry-run` before applying changes to remote hosts (homelab, pikvm, the k3s nodes, `rpi3`)
 - PiKVM and Raspberry Pi changes require cross-compilation (slow) — verify changes locally first if possible
 - The k3s nodes and `rpi3` are manual-deploy only; never add them to the merge-triggered auto-deploy set (currently `homelab`, `bee-gpu-server`)
-- The RPi `build-arm` lane frees runner disk first: `node0`–`node3` carry the 16K-page jemalloc overlay, which changes the Rust toolchain closure and misses every binary cache, so they build the kernel + full closure from source
+- `pr.yaml` stays secret-free; `CACHIX_AUTH_TOKEN` belongs only to trusted `push: main` / `workflow_dispatch` workflows (`cache.yaml`, `deploy.yaml`). Never add `pull_request_target`
+- The RPi `build-arm` job frees runner disk first and groups affected k3s nodes in one shared job/store; `node0`–`node3` carry the 16K-page jemalloc overlay, which changes the Rust toolchain closure and misses every binary cache, so cache misses build the kernel + full closure from source. The main cache warmer pushes those closures when it can
 - `zram-generator`'s build-time check is disabled on the k3s nodes: its test harness needs user namespaces that the ARM CI runner does not provide

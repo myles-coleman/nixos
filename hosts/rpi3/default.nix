@@ -6,7 +6,11 @@
   # Chromium kiosk, migrated from `nixos-hardware` + the upstream SD module to
   # the vendor `nixos-raspberrypi` board and SD-image modules. Host aspect
   # (spec 16): shares no k3s aspects; vendor modules + sops stay plain imports.
-  flake.modules.nixos.rpi3 = {pkgs, ...}: {
+  flake.modules.nixos.rpi3 = {
+    pkgs,
+    lib,
+    ...
+  }: {
     imports = [
       inputs.nixos-raspberrypi.nixosModules.raspberry-pi-3.base
       inputs.nixos-raspberrypi.nixosModules.sd-image
@@ -16,6 +20,21 @@
       ../../modules/sops.nix
       inputs.sops-nix.nixosModules.sops
     ];
+
+    # Pull the CI-built and vendor caches; explicit nixos.org preserves the
+    # default cache because these settings replace the built-in list.
+    nix.settings = {
+      substituters = lib.mkForce [
+        "https://nixos-monorepo.cachix.org"
+        "https://nixos-raspberrypi.cachix.org"
+        "https://cache.nixos.org/"
+      ];
+      trusted-public-keys = lib.mkForce [
+        "nixos-monorepo.cachix.org-1:MNAHi+V4EsMMYxVqib+wZUmMgR86yx0lPCkAFPaHqwI="
+        "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI="
+        "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
+      ];
+    };
 
     networking = {
       hostName = "rpi3";

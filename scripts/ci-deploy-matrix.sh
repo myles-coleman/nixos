@@ -16,6 +16,10 @@
 # desktop host, which this workflow refuses to deploy.
 set -euo pipefail
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/ci-host-facts.sh
+. "$HERE/ci-host-facts.sh"
+
 usage() {
   awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' \
     "${BASH_SOURCE[0]}"
@@ -45,10 +49,7 @@ ip_for() {
 }
 
 runner_for() {
-  case "$1" in
-    pikvm | node0 | node1 | node2 | node3 | node4 | rpi3) echo "ubuntu-24.04-arm" ;;
-    *) echo "ubuntu-24.04" ;;
-  esac
+  ci_runner_for "$1"
 }
 
 # SSH user matches each deploy-rs node's sshUser.

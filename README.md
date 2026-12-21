@@ -80,7 +80,13 @@ never commits. Logs go to `${XDG_STATE_HOME:-$HOME/.local/state}/nixos-rebuild/`
 
 ## Deploying other hosts
 
-CI builds every host on pull requests. Merges to `main` auto-deploy `homelab` and
+On pull requests, CI compares each host's evaluated toplevel derivation against the
+base revision and builds only the hosts whose configuration actually changed (plus
+the offline `pin-guard` checks). A trusted `Warm Nix Cache` workflow runs on pushes
+to `main` and manual `workflow_dispatch` to populate `nixos-monorepo`; shared
+`build-arm` jobs build affected k3s nodes in one Nix store, while `pikvm` and
+`rpi3` keep separate kernel groups. ARM hosts read the monorepo, vendor, and
+`cache.nixos.org` caches directly. Merges to `main` auto-deploy `homelab` and
 `bee-gpu-server`; every other host — including `pikvm` and the Raspberry Pis — is
 deployed with a manual `workflow_dispatch` run, or locally:
 
