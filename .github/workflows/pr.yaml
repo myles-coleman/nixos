@@ -132,6 +132,8 @@ jobs:
           scripts/workflow-scalar-check.sh
           scripts/tests/test-workflow-scalar-check.sh
           scripts/tests/test-ci-deploy-matrix.sh
+          scripts/tests/test-ci-cache-workflow.sh
+          scripts/tests/test-ci-cache-matrix.sh
           scripts/tests/test-ci-image-matrix.sh
           scripts/tests/test-ci-gate.sh
           scripts/tests/test-ci-closure-report.sh

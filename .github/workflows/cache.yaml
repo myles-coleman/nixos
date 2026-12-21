@@ -1,0 +1,85 @@
+name: Warm Nix Cache
+
+# Trusted cache warmer (spec 34, Unit 1). Only main pushes and manual
+# dispatches can run this workflow, because it is the only new workflow that
+# receives CACHIX_AUTH_TOKEN. PR builds stay pull-only and secret-free.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      hosts:
+        description: 'Space-separated hosts to warm, or all'
+        required: true
+        default: 'all'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-main
+  # Never cancel an in-flight warm: a cancelled job loses the push of the cache
+  # paths it already built. This group is separate from the Deploy workflow.
+  cancel-in-progress: false
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+      has_hosts: ${{ steps.gen.outputs.has_hosts }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+      - name: Build cache matrix
+        id: gen
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_HOSTS: ${{ github.event.inputs.hosts }}
+        run: scripts/ci-cache-matrix.sh >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: matrix
+    if: needs.matrix.outputs.has_hosts == 'true'
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
+      - name: Free disk space
+        # node0-node3 build the aarch64 kernel + full system closure from
+        # source when the cache misses, which exceeds the runner's default disk.
+        if: matrix.runner == 'ubuntu-24.04-arm'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          df -h /
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31.10.3
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://nixos-raspberrypi.cachix.org
+            extra-trusted-public-keys = nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI=
+      - name: Setup Cachix
+        uses: cachix/cachix-action@v17
+        with:
+          name: nixos-monorepo
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          # Push synchronously at the post-step: unlike the daemon, this cannot
+          # fail a successful build with the known `cachix daemon stop` exit 3.
+          useDaemon: false
+      - name: Build ${{ matrix.host }}
+        run: |
+          nix run nixpkgs#nix-fast-build -- \
+            --flake .#packages.${{ matrix.system }}.${{ matrix.host }} \
+            --skip-cached --no-nom
