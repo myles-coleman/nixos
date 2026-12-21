@@ -98,6 +98,10 @@ nix flake update     # bump flake inputs
 alejandra .          # format Nix (never nixfmt)
 ```
 
+Root `nixpkgs` follows `nixos-raspberrypi/nixpkgs`, so the Raspberry Pi cache
+pin and the root pin cannot drift: updating `nixos-raspberrypi` moves the matching
+nixpkgs revision with it.
+
 Renovate runs weekly. Pinned-revision inputs get one digest PR each, while
 branch-tracking inputs (`nixpkgs-unstable`, root `nixpkgs`, `home-manager`, ...)
 ride a single lock-file-maintenance PR powered by `nix flake update`.
