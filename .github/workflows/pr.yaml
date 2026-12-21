@@ -179,6 +179,7 @@ jobs:
           scripts/tests/test-ci-build-matrix.sh
           scripts/tests/test-ci-cache-workflow.sh
           scripts/tests/test-ci-cache-matrix.sh
+          scripts/tests/test-arm-substituters.sh
           scripts/tests/test-ci-image-matrix.sh
           scripts/tests/test-ci-gate.sh
           scripts/tests/test-ci-closure-report.sh

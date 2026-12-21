@@ -42,6 +42,19 @@
     # must trust that user or `require-sigs = true` rejects the unsigned paths.
     nix.settings.trusted-users = ["root" "pi"];
 
+    # Read the CI-built and vendor caches on the ARM hosts too. substituters and
+    # trusted-public-keys replace the defaults, so cache.nixos.org stays explicit.
+    nix.settings.substituters = lib.mkForce [
+      "https://nixos-monorepo.cachix.org"
+      "https://nixos-raspberrypi.cachix.org"
+      "https://cache.nixos.org/"
+    ];
+    nix.settings.trusted-public-keys = lib.mkForce [
+      "nixos-monorepo.cachix.org-1:MNAHi+V4EsMMYxVqib+wZUmMgR86yx0lPCkAFPaHqwI="
+      "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI="
+      "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
+    ];
+
     services.openssh = {
       enable = true;
       settings.PasswordAuthentication = false;
