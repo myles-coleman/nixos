@@ -173,6 +173,13 @@ in {
         oifname "${wan}" ip daddr @segment_prefixes counter drop comment "no segment prefix egresses the WAN"
         oifname "${wan}" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } counter drop comment "no bogon egresses the WAN"
 
+        # The QIDI Q2 is a LAN/tailnet-only appliance. Drop its WAN egress
+        # outright so the vendor client and OTA checks cannot call home even if
+        # a firmware update resets the UI's LAN-only toggle. It still reaches
+        # the router for DNS/DHCP/NTP (input chain) and the LAN/tailnet paths
+        # above; firmware updates stay on the USB stick.
+        iifname "${printerSegment.bridge}" oifname "${wan}" counter log prefix "dropped printer WAN: " limit rate 5/minute drop comment "printer segment has no WAN egress (LAN/tailnet only)"
+
         # ── Direct WAN egress for every segment ──────────────────────
         ${segmentToWan}
 
