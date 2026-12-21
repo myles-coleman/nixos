@@ -26,7 +26,7 @@ import os
 import re
 import sys
 
-TOTAL = 14
+TOTAL = 15
 
 
 class YamlError(Exception):
@@ -523,6 +523,24 @@ ok(13, "build-arm gates on needs.changes.outputs.arm")
 if not job_step_runs(jobs.get("pin-guard"), "scripts/tests/test-ci-changed-groups.sh"):
     fail(14, "pin-guard does not run scripts/tests/test-ci-changed-groups.sh")
 ok(14, "pin-guard runs scripts/tests/test-ci-changed-groups.sh")
+
+# 15. Every job that runs a script from the repository checks it out first.
+# The gate job calls scripts/ci-gate.sh; without a checkout the file is absent
+# and the required gate fails with exit 127 on every PR.
+for job_name, job in jobs.items():
+    if not isinstance(job, dict):
+        continue
+    checked_out = False
+    for step in job.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        uses = str(step.get("uses") or "")
+        if re.fullmatch(r"actions/checkout@v\S+", uses):
+            checked_out = True
+        run = str(step.get("run") or "")
+        if re.search(r"(?:^|\s)(?:\./)?scripts/", run) and not checked_out:
+            fail(15, f"job {job_name!r} runs a repository script before actions/checkout")
+ok(15, "every job that runs a repository script checks it out first")
 
 print(f"\nall {TOTAL} pr-workflow assertions passed")
 PY

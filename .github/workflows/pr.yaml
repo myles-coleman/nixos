@@ -267,6 +267,8 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
       - name: Require build and guard jobs to pass or skip
         env:
           CHANGES: ${{ needs.changes.result }}
