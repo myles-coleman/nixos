@@ -134,6 +134,10 @@
     cwd = "/opt/strata";
     tokenizer = "${orcaPackCtr}/tokenizer";
     model_name = "orcarouter-qwen3.8-flash-next-uncensored-iq3_xxs";
+    # The entrypoint normally writes `aliases` from modelAlias during setup,
+    # but the Orca path bypasses the entrypoint; without this, requests naming
+    # `qwen3.8-flash-next` (OpenCode, the transcriber) get a 404 model_not_found.
+    aliases = [modelAlias];
     log = "/data/Strata-data/orca.log";
     host = "0.0.0.0";
     port = 8080;
