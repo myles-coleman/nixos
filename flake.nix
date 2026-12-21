@@ -2,7 +2,12 @@
   description = "NixOS configurations for my machines";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # The vendor flake is the source of truth for nixpkgs. Its binary cache is
+    # keyed on the exact nixpkgs revision locked by nixos-raspberrypi, so root
+    # nixpkgs follows that locked input instead of tracking nixos-26.05 alone.
+    # Alignment is structural: a nixos-raspberrypi bump carries its matching
+    # nixpkgs with it, and there is nothing to re-pin by hand.
+    nixpkgs.follows = "nixos-raspberrypi/nixpkgs";
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
     # Brave browser, deliberately independent of the system pin: nixpkgs dropped
     # brave and brave-origin (PR #582838/#582874, 2026-11-03) over maintainer
@@ -20,7 +25,6 @@
     };
     nixos-raspberrypi = {
       url = "github:nvmd/nixos-raspberrypi/main";
-      inputs.nixpkgs.follows = "nixpkgs";
     };
     deploy-rs = {
       url = "github:serokell/deploy-rs/34e1c5895f8bfd00e2dfb12548c0041407dce717";

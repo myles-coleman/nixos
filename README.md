@@ -98,6 +98,10 @@ nix flake update     # bump flake inputs
 alejandra .          # format Nix (never nixfmt)
 ```
 
+Root `nixpkgs` follows `nixos-raspberrypi/nixpkgs`, so the Raspberry Pi cache
+pin and the root pin cannot drift: updating `nixos-raspberrypi` moves the matching
+nixpkgs revision with it.
+
 ## Docs
 
 - `AGENTS.md` — conventions and guardrails for contributors and agents
