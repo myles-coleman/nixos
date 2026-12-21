@@ -14,7 +14,8 @@ modem-only bridge (Xfinity/Comcast). The LAN is split into five Linux bridges,
 each with its own subnet, gateway and DHCP scope: `br-homelab` `10.0.0.0/24`
 (estate switch: homelab, k3s, kube-vip, PiKVM, Traefik), `br-gaming`
 `10.20.0.0/24`, `br-ai` `10.30.0.0/24`, `br-printer` `10.40.0.0/24` (one 3D
-printer, inbound from `br-wifi` and the tailnet only), `br-wifi` `10.50.0.0/24`.
+printer, inbound from `br-wifi`, the k3s proxy nodes and the tailnet only),
+`br-wifi` `10.50.0.0/24`.
 Every segment
 egresses **direct to the WAN**; inter-segment traffic is denied by default with
 a small allow matrix. The management port `enp6s0` is `192.168.200.1/24`, is
@@ -61,11 +62,15 @@ Default deny. Everything else is dropped and logged.
 | tailnet | `wg0` | any (exit-node clients) |
 | gaming | AI `10.30.0.10` | tcp/8080 |
 | wifi | printer `10.40.0.10` | tcp/22, 7125, 10088 |
+| homelab k3s nodes `10.0.0.140`–`144` | printer `10.40.0.10` | tcp/10088 (cluster `external-proxy`) |
 | mgmt | anywhere | any (break-glass) |
 | any segment / tailnet | mgmt | **denied** |
 
-The printer segment is a leaf: no intra-LAN path reaches it except `br-wifi`.
-Its only other inbound path is the generated tailnet subnet-routing allow
+The printer segment is a leaf: the only intra-LAN paths to it are `br-wifi` and
+the five k3s node addresses `10.0.0.140`–`144` (the `external-proxy` pod's egress
+is SNATed to its node) for Fluidd behind `https://printer.cowlab.org`. The
+homelab host, PiKVM and the tainted `sandbox-node` (`.146`) are not allowed.
+The only other inbound path is the generated tailnet subnet-routing allow
 (`tailscale0 → br-printer`), which is gated by the Tailscale ACL in
 `~/homelab-terraform/modules/tailscale/tailnet.hujson`, not by this ruleset.
 
@@ -167,7 +172,8 @@ sudo ip link set wg0 up
 ```bash
 sudo nft list ruleset | tee /tmp/nft-$(date +%F).ruleset
 # [segment_prefixes set; per-bridge anti-spoof drops; mgmt deny; gaming->AI tcp/8080;
-#  wifi->printer tcp/22,7125,10088; tailscale0->wg0 + wg0->tailscale0; bogon egress;
+#  wifi->printer tcp/22,7125,10088; k3s nodes 140-144->printer tcp/10088;
+#  tailscale0->wg0 + wg0->tailscale0; bogon egress;
 #  exactly one `iifname "tailscale0" oifname "enp1s0" drop`]
 ```
 
@@ -198,6 +204,15 @@ curl -m3 http://10.40.0.10:7125/printer/info     # [fails: leaf segment]
 
 Anti-spoof: from a segment, add a foreign source address and try to reach the
 WAN; the packet is dropped with `anti-spoof <bridge>:` in the journal.
+
+Cluster printer route (end-to-end through Traefik and the `external-proxy`
+pod; from a tailnet device or the LAN):
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://printer.cowlab.org/            # [200: Fluidd]
+curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' \
+     'https://printer.cowlab.org/webcam/?action=snapshot'                       # [200 image/jpeg]
+```
 
 ### 3b. Pi-hole web UI access
 
