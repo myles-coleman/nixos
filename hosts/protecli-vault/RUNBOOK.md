@@ -14,11 +14,10 @@ modem-only bridge (Xfinity/Comcast). The LAN is split into five Linux bridges,
 each with its own subnet, gateway and DHCP scope: `br-homelab` `10.0.0.0/24`
 (estate switch: homelab, k3s, kube-vip, PiKVM, Traefik), `br-gaming`
 `10.20.0.0/24`, `br-ai` `10.30.0.0/24`, `br-printer` `10.40.0.0/24` (one 3D
-printer, inbound from `br-wifi`, the k3s proxy nodes and the tailnet only),
-`br-wifi` `10.50.0.0/24`.
-Every segment
-egresses **direct to the WAN**; inter-segment traffic is denied by default with
-a small allow matrix. The management port `enp6s0` is `192.168.200.1/24`, is
+printer, inbound from `br-wifi`, the k3s proxy nodes and the tailnet only, and
+with no WAN egress of its own), `br-wifi` `10.50.0.0/24`.
+Every segment except `br-printer` egresses **direct to the WAN**; inter-segment
+traffic is denied by default with a small allow matrix. The management port `enp6s0` is `192.168.200.1/24`, is
 never advertised to the tailnet, and is the break-glass path. DNS is Pi-hole →
 Unbound, which forwards to Mullvad's in-tunnel resolver (`10.64.0.1`) over `wg0`
 with full recursion as its fallback. `wg0` (a single pinned Mullvad relay) also
@@ -56,7 +55,8 @@ Default deny. Everything else is dropped and logged.
 
 | From | To | Port |
 | --- | --- | --- |
-| any segment | WAN | any |
+| homelab / gaming / ai / wifi | WAN | any |
+| printer | WAN | **denied** (LAN/tailnet-only appliance) |
 | any segment | tailnet | any (subnet-routing replies/requests) |
 | tailnet | any segment | any (subnet routing) |
 | tailnet | `wg0` | any (exit-node clients) |
@@ -173,7 +173,7 @@ sudo ip link set wg0 up
 sudo nft list ruleset | tee /tmp/nft-$(date +%F).ruleset
 # [segment_prefixes set; per-bridge anti-spoof drops; mgmt deny; gaming->AI tcp/8080;
 #  wifi->printer tcp/22,7125,10088; k3s nodes 140-144->printer tcp/10088;
-#  tailscale0->wg0 + wg0->tailscale0; bogon egress;
+#  printer->WAN drop; tailscale0->wg0 + wg0->tailscale0; bogon egress;
 #  exactly one `iifname "tailscale0" oifname "enp1s0" drop`]
 ```
 
@@ -212,6 +212,14 @@ pod; from a tailnet device or the LAN):
 curl -sS -o /dev/null -w '%{http_code}\n' https://printer.cowlab.org/            # [200: Fluidd]
 curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' \
      'https://printer.cowlab.org/webcam/?action=snapshot'                       # [200 image/jpeg]
+```
+
+Printer WAN isolation (from the printer over SSH; LAN/tailnet only):
+
+```bash
+timeout 3 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' 2>/dev/null && echo open || echo blocked  # [blocked]
+# and the Vault rule shows: `iifname "br-printer" oifname "enp1s0" ... drop`
+# with the `dropped printer WAN:` journal prefix if anything tries.
 ```
 
 ### 3b. Pi-hole web UI access
