@@ -213,6 +213,13 @@ in {
               "qwen3.8-flash-next" = {
                 name = "Qwen3.8 Flash Next (RX 7900 XTX)";
                 contextWindow = 100000;
+                # Strata serves Qwen3.8-Flash-Next with its mmproj photo reader
+                # (Orca profile on bee-gpu-server), so OpenCode may attach images.
+                modalities = {
+                  input = ["text" "image"];
+                  output = ["text"];
+                };
+                attachment = true;
               };
             };
           };

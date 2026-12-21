@@ -77,9 +77,15 @@
   # is why --native and --ple-gguf name the SAME file (docs/ORCA.md).
   orcaDir = "orca-iq3_xxs";
   orcaShard1 = "Qwen3.8-Flash-Next-Uncensored-IQ3_XXS-00001-of-00002.gguf";
+  # The fine-tune's own vision projector (mmproj, ~908 MB), from the same gated
+  # OrcaRouter GGUF repo as the shards. Operator-managed in the model store like
+  # the weights: it is read-only inside the container, so serving never downloads
+  # it. The base model's mmproj is not used — the fine-tune ships its own.
+  orcaMmproj = "mmproj-Qwen3.8-Flash-Next-Uncensored-F16.gguf";
   orcaPackHost = "${dataDir}/Strata-data/packs/${orcaDir}";
   orcaPackCtr = "/data/Strata-data/packs/${orcaDir}";
   orcaGgufCtr = "/data/models/${orcaDir}/${orcaShard1}";
+  orcaMmprojCtr = "/data/models/${orcaDir}/${orcaMmproj}";
 
   # `exe` is deliberately empty here and filled at container start: the engine
   # path inside the image carries its version
@@ -123,6 +129,7 @@
       "32768"
       "--vram-reserve-mib"
       "2014"
+      "--vision"
     ];
     cwd = "/opt/strata";
     tokenizer = "${orcaPackCtr}/tokenizer";
@@ -131,6 +138,22 @@
     host = "0.0.0.0";
     port = 8080;
     backend = "hip";
+    # Pictures are read by the CPU reader (`strata-vision`), not the card's
+    # `strata-vision-hip`: Strata's AMD notes say the HIP reader has not run on
+    # RDNA3 (gfx1100), and CPU avoids taking ~1.4 GiB of VRAM from the expert
+    # cache and the transcriber reserve. 768 tokens keeps detail for geometry
+    # previews (CPU default is 300); 6 threads is nproc/2 on this 12-core host.
+    # `exe` is filled at container start from the versioned engine dir, like
+    # the engine path above. `model` is the text GGUF the reader opens
+    # vocab-only (setup uses the first shard for this).
+    vision = {
+      exe = "";
+      mmproj = orcaMmprojCtr;
+      model = orcaGgufCtr;
+      gpu = false;
+      max_tokens = 768;
+      threads = 6;
+    };
   });
 
   # Inline, not a Nix-store script: a store script's `#!/nix/store/...` shebang
@@ -147,10 +170,16 @@
     fi
     [ -f "$tmpl" ] || { echo "strata-orca: $tmpl is not mounted" >&2; exit 1; }
     /opt/strata/terminal/python/bin/python3 - "$tmpl" "$exe" "$out" <<'PY'
-    import json, sys
+    import json, os, sys
     tmpl, exe, out = sys.argv[1:4]
     profile = json.load(open(tmpl))
     profile["exe"] = exe
+    vision = profile.get("vision")
+    if isinstance(vision, dict):
+        reader = os.path.join(os.path.dirname(exe), "strata-vision")
+        if not os.access(reader, os.X_OK):
+            sys.exit(f"strata-orca: picture reader not found: {reader}")
+        vision["exe"] = reader
     json.dump(profile, open(out, "w"), indent=1)
     PY
     exec /opt/strata/terminal/bin/strata serve --profile "$out"
@@ -257,7 +286,9 @@ in {
           MODEL = modelQuant;
           MODEL_PATH = "/data/models/${modelQuant}";
           CONTEXT = "100000";
-          # The AMD backend has no GPU image encoder; the sandbox does not need vision.
+          # The launch path keeps pictures off (the sandbox and transcriber do
+          # not need them, and the CPU reader would cost ~1 GiB host RAM); the
+          # Orca serve path enables them with the CPU reader in `orcaProfile`.
           VISION = "no";
           KV = "int8";
           GPU = "0";
@@ -384,10 +415,11 @@ in {
   #
   # This unit makes that reproducible instead of a manual step: a wiped or
   # restored data volume rebuilds the pack before the container starts, and a
-  # missing model store fails here with a readable message rather than as a
-  # container crash loop. It is a no-op once `index.txt` exists.
+  # missing model store or mmproj fails here with a readable message rather than
+  # as a container crash loop or an image request that cannot be read. Packing is
+  # a no-op once `index.txt` exists; the file checks always run.
   systemd.services.strata-orca-pack = lib.mkIf isOrca {
-    description = "Build OrcaRouter's compat-BF16 pack when it is missing (spec 33)";
+    description = "Build OrcaRouter's compat-BF16 pack when it is missing, after checking the shard and mmproj are present (spec 33)";
     wants = ["docker.service"];
     after = ["docker.service"];
     before = ["docker-strata.service"];
@@ -398,13 +430,18 @@ in {
       TimeoutStartSec = "30min";
     };
     script = ''
-      pack=${orcaPackHost}
-      [ -f "$pack/index.txt" ] && exit 0
       gguf=${modelsDir}/${orcaDir}/${orcaShard1}
       if [ ! -f "$gguf" ]; then
         echo "strata-orca-pack: $gguf is missing. Put the OrcaRouter shards in ${modelsDir}/${orcaDir} first (both shards; shard 1 holds the PLE table)." >&2
         exit 1
       fi
+      mmproj=${modelsDir}/${orcaDir}/${orcaMmproj}
+      if [ ! -f "$mmproj" ]; then
+        echo "strata-orca-pack: $mmproj is missing. Download the OrcaRouter mmproj (${orcaMmproj}) into ${modelsDir}/${orcaDir} first." >&2
+        exit 1
+      fi
+      pack=${orcaPackHost}
+      [ -f "$pack/index.txt" ] && exit 0
       # Absolute path: a systemd unit does not inherit the interactive PATH, so a
       # bare `docker` fails here with status 127 even though it works in a shell.
       exec ${config.virtualisation.docker.package}/bin/docker run --rm \
