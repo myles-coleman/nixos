@@ -23,6 +23,8 @@
     ffmpeg
     redshift #blue light filter
     freecad
+    blender #5.1.1; scripted via blender-headless / blender-preview for 3D-printable parts
+    (callPackage ../../../pkgs/blender-tools {inherit blender;})
     unstable.orca-slicer #2.4.2, for the QIDI Q2 on 10.40.0.10: preferred over stable 2.3.2, which lags a release
     linuxConsoleTools #includes jstest for joystick testing
     evtest #for testing input events
