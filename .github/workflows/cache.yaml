@@ -55,6 +55,10 @@ jobs:
     needs: matrix
     if: needs.matrix.outputs.has_groups == 'true'
     runs-on: ${{ matrix.runner }}
+    # CACHIX_AUTH_TOKEN is a production-environment secret, and the production
+    # environment's branch policy only admits main. Without this the token
+    # expression resolves empty and cachix-action silently becomes pull-only.
+    environment: production
     permissions:
       contents: read
     strategy:
@@ -78,6 +82,15 @@ jobs:
             experimental-features = nix-command flakes
             extra-substituters = https://nixos-raspberrypi.cachix.org
             extra-trusted-public-keys = nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI=
+      - name: Verify cache token
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CACHIX_AUTH_TOKEN}" ]; then
+            echo "::error::CACHIX_AUTH_TOKEN is empty; the cache build would be pull-only"
+            exit 1
+          fi
       - name: Setup Cachix
         uses: cachix/cachix-action@v17
         with:
