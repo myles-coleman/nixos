@@ -9,6 +9,9 @@
 #
 # Usage: scripts/tests/test-vaultwarden-backup.sh
 set -euo pipefail
+# CI sets CI=true, which the script's backup guard intentionally refuses. The
+# guard has its own assertion below; the other cases run as a local operator.
+unset CI
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
