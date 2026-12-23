@@ -55,7 +55,9 @@ in {
       };
 
       vaultwarden = {
-        image = "vaultwarden/server:latest";
+        # Pin the server: `latest` stays at the image already present locally, and
+        # Bitwarden clients 2026.7+ render an empty vault against old servers.
+        image = "vaultwarden/server:1.38.0";
         ports = [
           "8222:80/tcp" # host 8222 -> container 80 (avoids conflict with NPM on port 80)
         ];
@@ -64,6 +66,7 @@ in {
         ];
         environment = {
           TZ = "America/Los_Angeles";
+          DOMAIN = "https://vaultwarden.cowlab.org";
         };
         extraOptions = [
           "--network=homelab-net"
