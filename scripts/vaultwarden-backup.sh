@@ -25,7 +25,7 @@ umask 077
 #   AWS_ACCESS_KEY_ID    S3 credentials, or set AWS_ACCESS_KEY_ID_FILE
 #   AWS_SECRET_ACCESS_KEY                      or set AWS_SECRET_ACCESS_KEY_FILE
 #   LOCAL_RETENTION_DAYS prune local artifacts older than this after upload (default 14)
-#   AGE_IDENTITY         age identity for --verify (default $HOME/.config/age/keys.txt)
+#   AGE_IDENTITY         age identity for --verify (default $HOME/.config/sops/age/keys.txt)
 #   MANIFEST_OUT         also write the manifest here (optional; or --manifest-out)
 
 DATA_DIR="${DATA_DIR:-/home/bee/vaultwarden/data}"
@@ -34,7 +34,7 @@ AGE_RECIPIENT="${AGE_RECIPIENT:-}"
 S3_URI="${S3_URI:-}"
 AWS_REGION="${AWS_REGION:-us-west-1}"
 LOCAL_RETENTION_DAYS="${LOCAL_RETENTION_DAYS:-14}"
-AGE_IDENTITY="${AGE_IDENTITY:-$HOME/.config/age/keys.txt}"
+AGE_IDENTITY="${AGE_IDENTITY:-$HOME/.config/sops/age/keys.txt}"
 MANIFEST_OUT="${MANIFEST_OUT:-}"
 VERIFY_ARTIFACT="${VERIFY_ARTIFACT:-}"
 
@@ -60,7 +60,7 @@ Options:
   --s3-uri URI         Upload the artifact to this s3:// prefix.
   --region REGION      AWS region for S3 (default us-west-1).
   --identity FILE      age identity for --verify
-                       (default $HOME/.config/age/keys.txt).
+                       (default $HOME/.config/sops/age/keys.txt).
   --manifest-out FILE  Also write the manifest to FILE.
   --verify <artifact>  Decrypt, extract and integrity-check an artifact.
   --self-test          Exercise snapshot, encryption, verify and guards.
