@@ -18,7 +18,7 @@ import os
 import re
 import sys
 
-TOTAL = 9
+TOTAL = 10
 root = sys.argv[1]
 workflows = os.path.join(root, ".github", "workflows")
 cache_path = os.path.join(workflows, "cache.yaml")
@@ -80,16 +80,18 @@ if not re.search(r"(?m)^\s+branches:\s*\[\s*main\s*\]\s*$", on_block):
     fail(1, "cache.yaml push trigger is not restricted to main")
 ok(1, "cache.yaml exists and triggers only on push: main and workflow_dispatch")
 
-# 2. Permissions are read-only and there is no production environment.
+# 2. Permissions are read-only and the trusted build job uses the production
+#    environment where CACHIX_AUTH_TOKEN is scoped (main-only branch policy).
 permissions = section(cache_text, "permissions")
 if permissions is None:
     fail(2, "cache.yaml has no top-level permissions mapping")
 entries = [line.strip() for line in permissions.splitlines() if line.strip() and not line.strip().startswith("#")]
 if entries != ["contents: read"]:
     fail(2, f"cache.yaml permissions are {entries!r}, expected only contents: read")
-if re.search(r"(?m)^\s*environment\s*:", cache_text):
-    fail(2, "cache.yaml declares an environment (production secrets must not be required)")
-ok(2, "cache.yaml has contents: read and no production environment")
+env_lines = [line.strip() for line in cache_text.splitlines() if re.match(r"^\s*environment\s*:", line)]
+if env_lines != ["environment: production"]:
+    fail(2, f"cache.yaml environment declarations are {env_lines!r}, expected only production on build")
+ok(2, "cache.yaml has contents: read and scopes production only to the trusted build job")
 
 # 3. Concurrency is its own cache group and does not cancel in-flight warming.
 concurrency = section(cache_text, "concurrency")
@@ -228,6 +230,17 @@ for test in (
     if test not in pr_text:
         fail(9, f"pin-guard does not run {test}")
 ok(9, "pin-guard runs the new cache workflow and matrix suites")
+
+# 10. The build job fails loudly when the token expression resolves empty.
+for needle, label in (
+    ("Verify cache token", "token preflight step"),
+    ("CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}", "token env"),
+    ('if [ -z "${CACHIX_AUTH_TOKEN}" ]; then', "empty-token check"),
+    ("the cache build would be pull-only", "pull-only error message"),
+):
+    if needle not in cache_text:
+        fail(10, f"cache.yaml is missing {label} ({needle!r})")
+ok(10, "cache.yaml has a preflight that fails when CACHIX_AUTH_TOKEN is empty")
 
 print(f"\nall {TOTAL} cache-workflow assertions passed")
 PY
