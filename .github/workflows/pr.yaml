@@ -198,6 +198,9 @@ jobs:
       # Spec 32: the rebuild script's preflight, build and activation contract.
       - name: Verify rebuild script contract
         run: scripts/tests/test-rebuild.sh
+      # Vaultwarden backup script contract and homelab systemd/sops wiring.
+      - name: Verify Vaultwarden backup script
+        run: scripts/tests/test-vaultwarden-backup.sh
 
   # Spec 30, FR-56 / FR-57. Text-only check of the sandbox Dockerfile and tool
   # pins: no Docker build, no Nix, no secret material.

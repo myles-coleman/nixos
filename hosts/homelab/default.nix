@@ -23,6 +23,7 @@ in {
       [
         ./hardware-configuration.nix
         ./modules/containers.nix
+        ./modules/vaultwarden-backup.nix
         ./modules/storage.nix
         ./modules/networking.nix
         # Isolated red-team target plane (spec 31, Unit 2). Additive: it creates
