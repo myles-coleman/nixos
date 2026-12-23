@@ -43,11 +43,11 @@
   librsvg,
   glibc,
 }: let
-  version = "0.5.0";
+  version = "0.9.3";
 
   appimage = fetchurl {
     url = "https://github.com/amosblomqvist/learnharness/releases/download/v${version}/LearnHarness-${version}-x86_64.AppImage";
-    hash = "sha256-tb2EmK1TyiqOtwgHNK8OxaquwbtqxV8kboUCnMumncM=";
+    hash = "sha256-iJwRAax6dotveQITTmVx9EjIIDgmb7hH/qlxtmFfJ6I=";
   };
 
   # Native modules in the Next trace: @resvg/resvg-js, @napi-rs/canvas and
