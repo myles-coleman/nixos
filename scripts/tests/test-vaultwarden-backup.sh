@@ -155,7 +155,7 @@ OUT="$TMP/out1"
 make_data "$DATA"
 mkdir -p "$OUT"
 chmod 700 "$OUT"
-"$SCRIPT" --data-dir "$DATA" --out-dir "$OUT" --recipient age1test >"$TMP/out.txt" 2>"$TMP/err.txt" ||
+env -u HOME "$SCRIPT" --data-dir "$DATA" --out-dir "$OUT" --recipient age1test >"$TMP/out.txt" 2>"$TMP/err.txt" ||
   fail "$((n + 1))" "local backup failed: $(cat "$TMP/err.txt")"
 n=$((n + 1))
 ART="$(find "$OUT" -maxdepth 1 -type f -name 'vaultwarden-*.tar.age' | head -1)"
