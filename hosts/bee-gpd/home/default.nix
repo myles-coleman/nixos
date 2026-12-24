@@ -29,7 +29,7 @@ in {
       enable = true;
       # Config only: still generate hypr/hyprpaper.conf, but don't create the
       # systemd user service. hyprpaper is launched by ~/.config/hypr/start.sh
-      # (exec-once in hyprland.conf); `package = null` avoids a second daemon
+      # (hyprland.start handler in hyprland.lua); `package = null` avoids a second daemon
       # fighting over the IPC socket once graphical-session.target is up. The
       # binary itself is on PATH via the `home-desktop` aspect's home.packages.
       package = null;
@@ -124,7 +124,7 @@ in {
     '';
 
     xdg.configFile = {
-      "hypr/hyprland.conf".source = ./hyprland.conf;
+      "hypr/hyprland.lua".source = ./hyprland.lua;
       "hypr/start.sh" = {
         source = ./start.sh;
         executable = true;
