@@ -116,8 +116,9 @@ start_kvm() {
     mkdir -p "$RUNTIME_DIR"
     stop_kvm # clear any stale state before we start
 
-    # Switch to the KVM workspace
-    hyprctl dispatch workspace "$KVM_WORKSPACE" >/dev/null 2>&1
+    # Switch to the KVM workspace. Hyprland 0.57 with hyprland.lua only accepts
+    # Lua dispatch expressions, not the old `workspace <n>` dispatcher string.
+    hyprctl dispatch "hl.dsp.focus({workspace=$KVM_WORKSPACE})" >/dev/null 2>&1
 
     # Named pipe carrying ffmpeg's output into mpv
     rm -f "$PIPE_PATH"
@@ -155,12 +156,17 @@ start_kvm() {
     start_watchdog "$device"
 
     # Move the mpv window onto the KVM workspace. `hyprctl clients` lines are
-    # "Window <address> -> <title>:", so the address is field 2.
+    # "Window <address> -> <title>:", so the address is field 2. The human
+    # output omits the leading 0x that the Lua window selector requires.
     sleep 1
     local window_id
     window_id=$(hyprctl clients | awk '/KVM Input/ {print $2; exit}')
     if [ -n "$window_id" ]; then
-        hyprctl dispatch movetoworkspace "$KVM_WORKSPACE,address:$window_id" >/dev/null 2>&1
+        case "$window_id" in
+        0x*) ;;
+        *) window_id="0x$window_id" ;;
+        esac
+        hyprctl dispatch "hl.dsp.window.move({workspace=$KVM_WORKSPACE, window=\"address:$window_id\"})" >/dev/null 2>&1
         echo "Window moved to workspace $KVM_WORKSPACE"
     else
         echo "KVM window not found, but it should appear shortly"

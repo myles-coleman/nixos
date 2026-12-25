@@ -44,7 +44,11 @@
       catppuccin-gtk
       kdePackages.dolphin
       wofi
-      waybar
+      # Waybar 0.16 speaks Hyprland's Lua dispatch protocol. The stable pin
+      # still ships 0.15, whose workspace clicks send the legacy
+      # `dispatch workspace N` string that Hyprland 0.57 with hyprland.lua
+      # rejects, so the workspace buttons do nothing.
+      unstable.waybar
     ];
 
     xdg.portal.enable = true;

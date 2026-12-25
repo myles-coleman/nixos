@@ -58,15 +58,16 @@
     home.packages = [pkgs.hyprpaper];
 
     # Waybar is supervised rather than started with a bare `waybar &` in
-    # start.sh: when PipeWire restarts — which any rebuild that bumps it does —
-    # libpulse's reconnect re-enters waybar's AudioBackend::connectContext
-    # until it aborts, and the bar silently disappears. Not enabled with
-    # WantedBy: greetd does not put the session in graphical-session.target,
-    # so start.sh imports the compositor environment and starts the unit.
+    # start.sh so a crash restarts it. Waybar 0.15 aborted when PipeWire
+    # restarted — which any rebuild that bumps it does — because libpulse's
+    # reconnect re-entered waybar's AudioBackend::connectContext; 0.16 fixes
+    # that, but systemd is still the right owner. Not enabled with WantedBy:
+    # greetd does not put the session in graphical-session.target, so
+    # start.sh imports the compositor environment and starts the unit.
     systemd.user.services.waybar = {
       Unit.Description = "Waybar status bar";
       Service = {
-        ExecStart = "${pkgs.waybar}/bin/waybar";
+        ExecStart = "${pkgs.unstable.waybar}/bin/waybar";
         Restart = "always";
         RestartSec = 2;
       };
