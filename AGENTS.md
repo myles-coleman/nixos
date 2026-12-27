@@ -108,6 +108,14 @@ canonical protected-path list is
 validator enforces it; do not maintain a local copy. Sandbox-specific instructions, including
 the patch-submission commands, live in `images/opencode-sandbox/AGENTS.md`.
 
+A second amd64 microVM guest, `games-node` (`hosts/homelab/modules/games-node.nix`),
+runs internet-facing game server workloads on `homelab`'s `br0` through the deterministic
+`tap-games` tap. It carries the `games.node/role=game` label and
+`games=game:NoSchedule` taint, has its own sops ciphertext
+(`secrets/hosts/games-node.yaml`), and is filtered on the hypervisor by
+`games-node-egress-filter` (public internet allowed, LAN/host denied). Game pods must
+tolerate the taint and use NodePort Services.
+
 The legacy **systemd-nspawn** path on `bee-gpu-server` (`opencode-agents.nix` +
 `opencode-egress.nix`, unit `container@nixos`, tailnet DNAT) was **retired in the spec 20
 cutover**. Do not reintroduce it; add agent capacity by scaling the Kubernetes Sandbox. Guest

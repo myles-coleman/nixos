@@ -83,10 +83,52 @@ in {
       };
     };
 
-    # Explicit cgroup bounds for the sandbox guest. `mem` sizes the guest's RAM;
-    # these bound the whole QEMU cgroup (RAM plus emulator overhead). Budget on
-    # the ~15.5 GiB host: host reserve ~3 GiB + sandbox-node 5 GiB (5.5 GiB
-    # MemoryMax), leaving ~7 GiB of headroom for another guest.
+    # ── microvm guest: dedicated amd64 k3s node for game servers ───────────────
+    #
+    # Same shape as sandbox-node: a declarative guest on homelab's br0 sharing
+    # homelab's /nix/store, with its own sops ciphertext and a tainted k3s
+    # profile (`games=game:NoSchedule`). `restartIfChanged = false` means guest
+    # config changes need an explicit `systemctl restart microvm@games-node`.
+    microvm.vms.games-node = {
+      autostart = true;
+      restartIfChanged = false;
+      config = {
+        imports =
+          [
+            ./modules/games-node.nix
+            ../../modules/sops.nix
+            inputs.sops-nix.nixosModules.sops
+          ]
+          ++ (with aspects; [
+            k3s-common
+            k3s-agent
+            tailscale
+            access
+            sudo
+          ]);
+      };
+    };
+
+    # Attach the deterministic games tap to br0 after microvm-tap-interfaces@
+    # creates it, and bound the QEMU cgroup (6 GiB guest RAM + emulator overhead).
+    systemd.services."microvm@games-node" = {
+      wants = ["NetworkManager.service"];
+      after = ["NetworkManager.service"];
+      serviceConfig = {
+        ExecStartPre = [
+          "+${pkgs.iproute2}/bin/ip link set tap-games master br0"
+          "+${pkgs.iproute2}/bin/ip link set tap-games up"
+        ];
+        MemoryHigh = "6400M";
+        MemoryMax = "6656M";
+      };
+    };
+
+    # Explicit cgroup bounds for the microVM guests. `mem` sizes the guest's
+    # RAM; these bound the whole QEMU cgroup (RAM plus emulator overhead). Budget
+    # on the ~15.5 GiB host: host reserve ~3 GiB + sandbox-node 5.5 GiB
+    # MemoryMax + games-node 6.5 GiB MemoryMax = 15 GiB, leaving ~0.5 GiB of
+    # uncommitted headroom.
     systemd.services."microvm@sandbox-node".serviceConfig = {
       MemoryHigh = "5376M";
       MemoryMax = "5632M";
@@ -99,6 +141,7 @@ in {
     # "No such file or directory". Both abort the whole activation.
     systemd.tmpfiles.rules = [
       "d /var/lib/microvms/sandbox-node/volumes 0775 microvm kvm -"
+      "d /var/lib/microvms/games-node/volumes 0775 microvm kvm -"
     ];
 
     # BIOS/Legacy boot with GRUB

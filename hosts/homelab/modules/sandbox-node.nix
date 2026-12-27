@@ -31,7 +31,8 @@
   sopsFile = ../../../secrets/hosts/sandbox-node.yaml;
 
   # The cluster nodes that must reach this guest's kubelet and VXLAN endpoint.
-  clusterNodes = ["10.0.0.140" "10.0.0.141" "10.0.0.142" "10.0.0.143" "10.0.0.144"];
+  # Includes games-node (10.0.0.152).
+  clusterNodes = ["10.0.0.140" "10.0.0.141" "10.0.0.142" "10.0.0.143" "10.0.0.144" "10.0.0.152"];
 
   # Build one iptables rule per node, because the firewall's extra commands take
   # iptables syntax and cannot express a source set without an ipset.
