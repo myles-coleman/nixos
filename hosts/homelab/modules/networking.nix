@@ -251,4 +251,31 @@ in {
       ${pkgs.nftables}/bin/nft -f ${gamesNodeEgressRules}
     '';
   };
+
+  # Jellyfin publishes 8096 on the host, and Docker's published-port DNAT
+  # bypasses NixOS's INPUT firewall. Without this filter the LAN (and any tailnet
+  # peer) reaches Jellyfin directly at 10.0.0.150:8096 and skips the cluster's
+  # Authentik forward-auth gate. Allow only the five k3s node addresses, where
+  # the external-proxy pod egress is SNATed, plus the Docker homelab-net bridge
+  # used by in-host containers such as NPM. Everything else to 8096 is dropped
+  # in DOCKER-USER, which is evaluated before Docker's own accept rules.
+  systemd.services.jellyfin-ingress-filter = {
+    description = "Restrict Jellyfin's published port to the k3s nodes";
+    wants = ["docker.service" "docker-user-bridge-accept.service"];
+    after = ["docker.service" "docker-user-bridge-accept.service" "network-online.target"];
+    wantedBy = ["multi-user.target"];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      ${pkgs.iptables}/bin/iptables -N JELLYFIN-INGRESS 2>/dev/null || ${pkgs.iptables}/bin/iptables -F JELLYFIN-INGRESS
+      for source in 10.0.0.140/32 10.0.0.141/32 10.0.0.142/32 10.0.0.143/32 10.0.0.144/32 172.18.0.0/16; do
+        ${pkgs.iptables}/bin/iptables -A JELLYFIN-INGRESS -s "$source" -j ACCEPT
+      done
+      ${pkgs.iptables}/bin/iptables -A JELLYFIN-INGRESS -j DROP
+      ${pkgs.iptables}/bin/iptables -C DOCKER-USER -p tcp --dport 8096 -j JELLYFIN-INGRESS 2>/dev/null \
+        || ${pkgs.iptables}/bin/iptables -I DOCKER-USER 1 -p tcp --dport 8096 -j JELLYFIN-INGRESS
+    '';
+  };
 }

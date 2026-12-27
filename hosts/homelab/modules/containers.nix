@@ -35,7 +35,13 @@ in {
     backend = "docker";
     containers = {
       jellyfin = {
-        image = "jellyfin/jellyfin:latest";
+        # Pin to Jellyfin 12.4 (amd64 digest): the aussierk SSO plugin 2.2
+        # requires 12.4 for its hardened OIDC support. The old `latest` tag
+        # stayed on the January 10.11.6 image until someone pulled it, so a
+        # floating tag hides major upgrades. The access/UI path is
+        # jellyfin.cowlab.org through the cluster's external-proxy and
+        # Authentik; the host port is restricted to the k3s nodes below.
+        image = "jellyfin/jellyfin:12.4@sha256:7da5184caa38c553f219f6772476540081f392a68049e2b68c923f6daf877f8e";
         ports = [
           "8096:8096/tcp"
           "7359:7359/udp" # auto-discovery
