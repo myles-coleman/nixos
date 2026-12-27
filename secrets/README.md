@@ -25,6 +25,8 @@ and [age](https://github.com/FiloSottile/age), decrypted on each host at activat
 | `secrets/common.yaml` | `tailscale_auth_key`, `k3s_server_token` | admin + Tailscale/k3s consumers |
 | `secrets/hosts/homelab.yaml` | `vaultwarden_backup_s3_access_key_id`, `vaultwarden_backup_s3_secret_access_key` (from the `s3-backups` unit outputs) | admin + `homelab` |
 | `secrets/hosts/protecli-vault.yaml` | `mullvad_wg_private_key`, `ap_password` | admin + `protecli-vault` |
+| `secrets/hosts/sandbox-node.yaml` | `tailscale_auth_key`, `k3s_agent_token` | admin + `sandbox-node` |
+| `secrets/hosts/games-node.yaml` | `tailscale_auth_key`, `k3s_agent_token` | admin + `games-node` |
 | `secrets/hosts/<host>.yaml` | host-unique material | admin + that host |
 | `.sops.yaml` | recipients + rules (public keys only) | — |
 

@@ -19,6 +19,9 @@ keys:
   # distinct `tag:sandbox` key, not the shared one in common.yaml) and a scoped k3s
   # agent token, so it never decrypts common.yaml's k3s_server_token.
   - &sandbox-node age1d6l6yxj7ym6gpv2qx0fsqr2medq9ty8vf4juyesylhdwtuyzy4usncafrq
+  # Dedicated games k3s node (amd64 microVM on homelab). Holds only the scoped
+  # k3s agent token and its Tailscale auth key, never the server token.
+  - &games-node age10njgslq3np28sk9s9yytrxcncx7kqqfgh2drv0weqt92rtylf3gsxnlapf
 
 creation_rules:
   # Legacy single-file ciphertext, retained until task 2.0 retires it.
@@ -66,3 +69,8 @@ creation_rules:
   - path_regex: ^secrets/hosts/sandbox-node\.yaml$
     key_groups:
       - age: [*admin, *sandbox-node]
+  # Dedicated, deliberately narrow: the games node must never be able to decrypt
+  # the server token or the shared tailscale key in common.yaml.
+  - path_regex: ^secrets/hosts/games-node\.yaml$
+    key_groups:
+      - age: [*admin, *games-node]

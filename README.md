@@ -10,7 +10,7 @@ without cloning.
 | --- | --- | --- |
 | `bee-pc` | x86_64 | Desktop PC (AMD) |
 | `bee-gpd` | x86_64 | GPD handheld (AMD + NVIDIA) |
-| `homelab` | x86_64 | Server: Docker, storage, k3s sandbox microVM |
+| `homelab` | x86_64 | Server: Docker, storage, k3s sandbox + games microVMs |
 | `bee-gpu-server` | x86_64 | GPU server: ROCm inference, Steam remote-play |
 | `protecli-vault` | x86_64 | Tailscale subnet router / egress gateway |
 | `pikvm` | aarch64 | Raspberry Pi 4 KVM |

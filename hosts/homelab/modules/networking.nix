@@ -77,6 +77,66 @@
       }
     }
   '';
+
+  # ── games guest egress filter ───────────────────────────────────────────────
+  # Same hypervisor-side boundary as the sandbox guest. The games guest is
+  # internet-facing, so it must not reach the hypervisor's own sshd/NFS/Samba or
+  # the other LAN segments. It differs from the sandbox in one important way:
+  # game servers need outbound internet access for updates, mods, and Steam
+  # (the sandbox uses an allowlisting proxy), so everything outside the LAN is
+  # allowed and only the LAN is denied after the explicit cluster/DNS allows.
+  #
+  # Matched by the deterministic tap and the guest's fixed MAC. The guest is
+  # neither the untrusted agent sandbox nor a general-purpose host.
+  gamesNodeMAC = "02:00:00:00:5a:05";
+  gamesNodeEgressRules = pkgs.writeText "games-node-egress.nft" ''
+    table inet games_node_egress {
+      chain forward {
+        type filter hook forward priority -150; policy accept;
+
+        iifname "tap-games" jump games_node
+        ether saddr ${gamesNodeMAC} jump games_node
+      }
+
+      # Traffic to the hypervisor's own address is locally delivered and never
+      # reaches the forward hook. Close it with a matching input chain.
+      chain input {
+        type filter hook input priority -150; policy accept;
+
+        iifname "tap-games" jump games_node_local
+        ether saddr ${gamesNodeMAC} jump games_node_local
+      }
+
+      chain games_node_local {
+        ct state established,related accept
+        drop
+      }
+
+      chain games_node {
+        ct state established,related accept
+
+        # k3s API (kube-vip VIP and server node)
+        ip daddr { 10.0.0.200, 10.0.0.140 } tcp dport 6443 accept
+        # flannel VXLAN to the cluster nodes (including sandbox-node)
+        ip daddr { 10.0.0.140, 10.0.0.141, 10.0.0.142, 10.0.0.143, 10.0.0.144, 10.0.0.146 } udp dport 8472 accept
+
+        # The guest's internal resolver: the Vault's Pi-hole.
+        ip daddr 10.0.0.1 udp dport 53 accept
+        ip daddr 10.0.0.1 tcp dport 53 accept
+
+        # Everything else to the LAN is denied: SMB, NFS, the kubelets, the API
+        # on any other node, the Docker-published services, and the sandbox.
+        ip daddr { 10.0.0.0/24, 10.20.0.0/24, 10.30.0.0/24, 10.50.0.0/24, 192.168.200.0/24 } drop
+
+        # Tailscale control/DERP, STUN, and the direct endpoint. (All public
+        # internet is allowed by the policy; listed for clarity and symmetry.)
+        tcp dport 443 accept
+        udp dport { 3478, 41641 } accept
+
+        return
+      }
+    }
+  '';
 in {
   # ── br0 bridge for the microvm guest (spec 20, Unit 2) ──────────────────────
   #
@@ -173,6 +233,22 @@ in {
     script = ''
       ${pkgs.nftables}/bin/nft delete table inet sandbox_egress 2>/dev/null || true
       ${pkgs.nftables}/bin/nft -f ${sandboxEgressRules}
+    '';
+  };
+
+  # Loader for the games guest egress filter above.
+  systemd.services.games-node-egress-filter = {
+    description = "Load the games guest egress filter";
+    wants = ["docker.service"];
+    after = ["docker.service" "network-online.target"];
+    wantedBy = ["multi-user.target"];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      ${pkgs.nftables}/bin/nft delete table inet games_node_egress 2>/dev/null || true
+      ${pkgs.nftables}/bin/nft -f ${gamesNodeEgressRules}
     '';
   };
 }
