@@ -1,0 +1,27 @@
+{
+  "baselines": {
+    "GLOSSARY-FORMAT.md": "9b99859ec28437668130d8f2ce5a342938970f8a1ed4fd38c3eab4f4b5fff210",
+    "LEARNING-RECORD-FORMAT.md": "701fa34b6748aa89e6c960ffb815257f481a7d77fb2900f9028f7edf3fdd6052",
+    "MISSION-FORMAT.md": "8cacbb3c0644d3ae0ea4965564797099401a6930a23f7cf462918576587f2418",
+    "RESOURCES-FORMAT.md": "e9cacf34026e11a8d1c8f9de88abe5bcbf654f4ebdb25cae8c0de0d5f48f44ec",
+    "SKILL.md": "a32df9dcdfc0c4fdc1c98e1ed3940c5f56b84c1aa90ff60346f32b8b53915b43",
+    "agents/openai.yaml": "5856f3ae8aec742f1499c640aecdd5f1d6af5fa210a7c6ec794de8263a6f733f"
+  },
+  "license": "MIT",
+  "modifiedFiles": [],
+  "name": "teach",
+  "notes": [
+    "Adopted from a skills.sh install; upstream skillFolderHash 2ab11f2f51f3c29771edb5d4258d807a49462491 could not be mapped to a commit, so pinned to current upstream HEAD (reduced confidence)."
+  ],
+  "overrides": {},
+  "pinnedCommit": "c55ee46073ed923f86ce59a5eb3b6d895095d1b7",
+  "pinnedRef": null,
+  "schemaVersion": 1,
+  "skillPath": "skills/productivity/teach",
+  "source": "mattpocock/skills",
+  "sourceType": "github",
+  "sourceUrl": "https://github.com/mattpocock/skills.git",
+  "upstreamTreeSha": "0345ebb740dc47c09176a3b41a49cc11f4900073",
+  "vendoredAt": "2026-09-27",
+  "version": null
+}

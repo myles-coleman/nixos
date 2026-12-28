@@ -1,0 +1,26 @@
+{
+  "baselines": {
+    "CAMPAIGN.md": "6c278ec5c4c0a9f7555e348992b5d9c4df3264c4aec115967e98d1c9a50e2737",
+    "SKILL.md": "01c421239797a8950fe1287f293d2e05f127e69ac457d1b9cdf9b296ac77eacd"
+  },
+  "license": "MIT",
+  "modifiedFiles": [
+    "CAMPAIGN.md",
+    "SKILL.md"
+  ],
+  "name": "test-audit",
+  "notes": [
+    "Generalized from the openclaw-specific skill: removed $openclaw-testing, $crabbox, $openclaw-pr-maintainer, node scripts/run-vitest.mjs, scripts/check-changed.mjs, scripts/pr, and openclaw path/Vitest assumptions; added repo reconnaissance and generic validation guidance so it applies to any test runner."
+  ],
+  "overrides": {},
+  "pinnedCommit": "0b3221fbfbf32edc6359b7560c305c3dcfd52886",
+  "pinnedRef": null,
+  "schemaVersion": 1,
+  "skillPath": ".agents/skills/test-audit",
+  "source": "openclaw/openclaw",
+  "sourceType": "github",
+  "sourceUrl": "https://github.com/openclaw/openclaw.git",
+  "upstreamTreeSha": "b705b09fdc5e7d94e0697a9b913427c8d5af932e",
+  "vendoredAt": "2026-09-28",
+  "version": null
+}

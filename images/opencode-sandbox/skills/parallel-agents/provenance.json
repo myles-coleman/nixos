@@ -1,0 +1,23 @@
+{
+  "baselines": {
+    "SKILL.md": "a2fa7e199e989b50099c5aa3815613e88b6b6a6492c1564f0e3e6e1227357460",
+    "references/convention.md": "7dde3f52ac90d6b52c13263c47030eef54c33e842c3847d7a39690459718ff22"
+  },
+  "license": "MIT",
+  "modifiedFiles": [],
+  "name": "parallel-agents",
+  "notes": [
+    "Locally authored; baselines are a self-integrity snapshot, not an upstream."
+  ],
+  "overrides": {},
+  "pinnedCommit": null,
+  "pinnedRef": null,
+  "schemaVersion": 1,
+  "skillPath": null,
+  "source": null,
+  "sourceType": "local",
+  "sourceUrl": null,
+  "upstreamTreeSha": null,
+  "vendoredAt": "2026-10-05",
+  "version": "0.1.0"
+}

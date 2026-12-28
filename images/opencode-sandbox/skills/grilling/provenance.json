@@ -1,0 +1,23 @@
+{
+  "baselines": {
+    "SKILL.md": "10ff989e7498b23b5acb49d5048f11dcd906757d2f79c5cdf8a00001381296f2",
+    "agents/openai.yaml": "1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b"
+  },
+  "license": "MIT",
+  "modifiedFiles": [],
+  "name": "grilling",
+  "notes": [
+    "Adopted from a skills.sh install; upstream skillFolderHash f0732035b8b1b60ae39454e4191caef32fa91903 could not be mapped to a commit, so pinned to current upstream HEAD (reduced confidence)."
+  ],
+  "overrides": {},
+  "pinnedCommit": "c55ee46073ed923f86ce59a5eb3b6d895095d1b7",
+  "pinnedRef": null,
+  "schemaVersion": 1,
+  "skillPath": "skills/productivity/grilling",
+  "source": "mattpocock/skills",
+  "sourceType": "github",
+  "sourceUrl": "https://github.com/mattpocock/skills.git",
+  "upstreamTreeSha": "0345ebb740dc47c09176a3b41a49cc11f4900073",
+  "vendoredAt": "2026-09-27",
+  "version": null
+}

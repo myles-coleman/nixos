@@ -103,10 +103,12 @@ directory: it commits locally, submits the change as patch text over mTLS
 (`POST /v1/patches` at `https://validator.agent.internal:8443`, client certificate under
 `/certs/`), the validator applies and verifies it, and the publisher pushes
 `refs/heads/agent/<uid>/<slug>` and opens a **draft PR**. The agent never pushes. The
-canonical protected-path list is
-`homelab-cluster/services/agent-broker/policy/repos.yaml` (served at `GET /v1/policy`), and the
-validator enforces it; do not maintain a local copy. Sandbox-specific instructions, including
-the patch-submission commands, live in `images/opencode-sandbox/AGENTS.md`.
+canonical protected-path registry is
+`agent-security/services/agent-broker/policy/repos.yaml` (served at `GET /v1/policy`), and the
+validator enforces it; do not maintain a local copy. The registry declares six served
+repositories and per-repo allow/deny globs plus PR blast-radius text. Sandbox-specific
+instructions, including the patch-submission commands, live in
+`images/opencode-sandbox/AGENTS.md`.
 
 A second amd64 microVM guest, `games-node` (`hosts/homelab/modules/games-node.nix`),
 runs internet-facing game server workloads on `homelab`'s `br0` through the deterministic

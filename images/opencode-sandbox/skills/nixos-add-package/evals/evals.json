@@ -1,0 +1,63 @@
+{
+  "skill_name": "nixos-add-package",
+  "evals": [
+    {
+      "id": 0,
+      "prompt": "hey can you add ripgrep to my PC? i keep reaching for rg and it's not there",
+      "expected_output": "ripgrep added to hosts/bee-pc/default.nix environment.systemPackages (bare stable attribute), host evaluates, alejandra-clean.",
+      "files": [],
+      "expectations": [
+        "ripgrep is added to hosts/bee-pc/default.nix",
+        "The reference written is the bare `ripgrep` attribute",
+        "The change is confined to the single requested host file",
+        "hardware-configuration.nix is not modified",
+        "bee-pc configuration evaluates after the change",
+        "The final .nix edit is alejandra-clean"
+      ]
+    },
+    {
+      "id": 1,
+      "prompt": "I want `dive` (the docker image explorer) available on my whole homelab server. also while you're in there, the `just` command runner would be handy on the server too",
+      "expected_output": "dive and just added to hosts/homelab/default.nix, stable references, homelab evaluates.",
+      "files": [],
+      "expectations": [
+        "Both dive and just are added to hosts/homelab/default.nix",
+        "References are bare stable attributes",
+        "The change is confined to the homelab host file",
+        "hardware-configuration.nix is not modified",
+        "homelab configuration evaluates after the change",
+        "The final .nix edit is alejandra-clean"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "can you put btop on the gpd handheld for me? and check whether the unstable overlay is even enabled on that machine before you pick a source",
+      "expected_output": "btop added to the host-local file that declares bee-gpd's system packages (hosts/bee-gpd/modules/packages.nix since spec 17) with a stable bare reference; the run explicitly reports the unstable overlay is enabled.",
+      "files": [],
+      "expectations": [
+        "btop is added to hosts/bee-gpd/modules/packages.nix (the file that declares bee-gpd's system packages)",
+        "No duplicate environment.systemPackages list is created in hosts/bee-gpd/default.nix",
+        "The reference is the stable bare `btop` attribute",
+        "The run explicitly reports the unstable overlay state on bee-gpd",
+        "The change is confined to bee-gpd",
+        "hardware-configuration.nix is not modified",
+        "bee-gpd configuration evaluates after the change",
+        "The final .nix edit is alejandra-clean"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "I keep needing `stern` (the kubernetes multi-pod log tailer) on all the boxes I run k8s tools from. can you wire that up",
+      "expected_output": "stern added to the shared aspect(s) that carry k8s CLI tooling (dev-tools and/or k8s), affecting bee-pc, bee-gpd, and homelab; no host-specific file touched.",
+      "files": [],
+      "expectations": [
+        "stern is added to shared aspect file(s) under modules/aspects/",
+        "No host-specific file is modified",
+        "The run names all affected hosts (bee-pc, bee-gpd, homelab)",
+        "hardware-configuration.nix is not modified",
+        "The affected host configurations evaluate after the change",
+        "The final .nix edit is alejandra-clean"
+      ]
+    }
+  ]
+}

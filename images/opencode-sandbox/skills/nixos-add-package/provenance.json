@@ -1,0 +1,27 @@
+{
+  "baselines": {
+    "SKILL.md": "b3fae630b0b62eadd71e343207fcc955719c18c6c3e7bb559053dc50e274aca9",
+    "evals/evals.json": "eca8b3974ede641acec8c603512f09f51fa409fae7bfbaae6a758892a3812ba5",
+    "references/targeting.md": "08c4a4442322747ec89fd423aa13f9bffd5d20838210e5b0071d7d3333a3e154",
+    "scripts/host_info.py": "271f7324e23983c80f34bf7a1003925e343bcdc4d86fd54aea46b9640798cb3d",
+    "scripts/resolve_package.py": "3570e745dea14252650ec2733c4dd3ebd3e837566eb6a97553b061d46af3318f",
+    "scripts/verify.py": "691bd6e6450988f7150e348f62e2733acf91c21f5bf0122ec5b20ef0165f755f"
+  },
+  "license": "MIT",
+  "modifiedFiles": [],
+  "name": "nixos-add-package",
+  "notes": [
+    "Locally authored; baselines are a self-integrity snapshot, not an upstream."
+  ],
+  "overrides": {},
+  "pinnedCommit": null,
+  "pinnedRef": null,
+  "schemaVersion": 1,
+  "skillPath": null,
+  "source": null,
+  "sourceType": "local",
+  "sourceUrl": null,
+  "upstreamTreeSha": null,
+  "vendoredAt": "2026-10-07",
+  "version": null
+}
