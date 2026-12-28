@@ -26,12 +26,13 @@ do not loop on `nix-shell`. Skills in this image reference tools that are delibe
 `nix`, `tofu`, `terragrunt`, `gh`, `kubectl`, `vault-write`, and `agent-worktree` are not
 installed. Report that the tool is unavailable and stop.
 
-## Skills are baked read-only
+## Skills are seeded by the operator
 
-All 18 `ai-skills` catalog entries are baked into the read-only image at
-`/etc/opencode/skills/` (OpenCode discovers the system directory automatically). They are
-owned by root with no write permission for uid 1000; edit attempts fail. Read and follow
-them, but do not try to modify or reinstall them. No MCP servers are configured.
+The full 18-skill `ai-skills` catalog is seeded by the operator into the workspace at
+`/home/agent/.agents/skills/` (OpenCode discovers the `~/.agents/skills` compatibility
+path automatically). It is not baked into the image and may lag the operator's catalog;
+read and follow the available skills, and report when a skill needs a tool that is absent.
+Do not try to modify or reinstall the seeded skills. No MCP servers are configured.
 
 ## You cannot push. Submit a patch to the validator.
 
@@ -171,8 +172,8 @@ A write anywhere else fails with `Read-only file system`. That is the posture, n
 Your workspace and `$HOME` (including the OpenCode session DB and tool caches) are on a
 `local-path` PVC with reclaim `Retain`, pre-created so an ArgoCD prune or a `Sandbox` delete
 cannot wipe your work. Keep heavy artifacts on that volume, not in `/tmp`. The six seeded
-repositories live under `/home/agent/<repo>`; the baked skills live outside the PVC in the
-read-only image at `/etc/opencode/skills/`.
+repositories live under `/home/agent/<repo>`; the operator-seeded skills live at
+`/home/agent/.agents/skills/`.
 
 ## The kernel you see is not the host kernel
 

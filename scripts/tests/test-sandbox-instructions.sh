@@ -32,8 +32,8 @@ if grep -qiF 'no internet at all' "$AGENTS"; then fail "AGENTS still has stale n
 grep -qiF 'no DNS' "$AGENTS" || fail "AGENTS does not preserve no-DNS statement"
 pass "AGENTS has updated network truth and no stale no-internet claim"
 
-grep -qF '/etc/opencode/skills' "$AGENTS" || fail "AGENTS does not name read-only skills path"
+grep -qF '/home/agent/.agents/skills' "$AGENTS" || fail "AGENTS does not name operator-seeded skills path"
 grep -qiF 'MCP' "$AGENTS" || fail "AGENTS does not state no MCP servers"
-pass "AGENTS documents read-only skills and no MCP"
+pass "AGENTS documents seeded skills and no MCP"
 
 printf 'OK: %d instruction checks passed\n' "$PASS"

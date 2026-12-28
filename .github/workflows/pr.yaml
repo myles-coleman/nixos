@@ -216,7 +216,6 @@ jobs:
       - name: Verify sandbox Dockerfile toolchain
         run: |
           ./scripts/tests/test-sandbox-dockerfile.sh
-          ./scripts/tests/test-sandbox-skills.sh
           ./scripts/tests/test-sandbox-instructions.sh
 
   closure-diff:

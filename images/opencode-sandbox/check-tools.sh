@@ -86,34 +86,6 @@ expect yamllint "$YAMLLINT_VERSION" "$(yamllint --version 2>/dev/null | last_fie
 expect opencode "v${OPENCODE_VERSION}" \
   "$(opencode --version 2>/dev/null | sed -E 's/^opencode[[:space:]]+//; s/\+.*$//')"
 
-# Spec 35, FR-32/FR-33: all 18 pinned ai-skills are baked read-only and visible
-# to uid 1000. We check presence, readability, and non-writability explicitly.
-SKILLS_DIR="${SKILLS_DIR:-/etc/opencode/skills}"
-expected_skills=(
-  ai-readiness archify board github-actions-pinning grill-me grilling handoff
-  new-project-setup nixos-add-package parallel-agents refining-ideas research
-  sdd security-audit skill-creator teach test-audit workflow-scripting
-)
-skill_count=0
-for skill in "${expected_skills[@]}"; do
-  if [ -r "$SKILLS_DIR/$skill/SKILL.md" ]; then
-    pass "skill $skill" "present"
-    skill_count=$((skill_count + 1))
-  else
-    fail "skill $skill" "present and readable" "missing or unreadable"
-  fi
-  if [ -w "$SKILLS_DIR/$skill" ] || [ -w "$SKILLS_DIR/$skill/SKILL.md" ]; then
-    fail "skill $skill" "read-only" "writable by uid $(id -u)"
-  else
-    pass "skill $skill" "read-only"
-  fi
-done
-if [ "$skill_count" -eq 18 ]; then
-  pass "skills count" "18"
-else
-  fail "skills count" "18" "$skill_count"
-fi
-
 if [ "$failed" -ne 0 ]; then
   printf '\n%d of %d tool version checks failed.\n' "$failed" "$((checked + failed))" >&2
   exit 1

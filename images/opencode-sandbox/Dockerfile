@@ -175,15 +175,6 @@ RUN npm install --global "@opencode/cli@${OPENCODE_VERSION}" \
     && opencode --version \
     && opencode --version | grep -qF "v${OPENCODE_VERSION}"
 
-# Pinned ai-skills snapshot (spec 35, FR-32/FR-33). OpenCode discovers system
-# skills under /etc/opencode/skills for every user; the read-only rootfs and
-# explicit read-only modes keep uid 1000 from modifying them. Refresh with
-# scripts/sync-sandbox-skills.sh and commit the snapshot + manifests together.
-COPY skills/ /etc/opencode/skills/
-RUN chown -R root:root /etc/opencode/skills \
-    && find /etc/opencode/skills -type d -exec chmod 0555 {} + \
-    && find /etc/opencode/skills -type f -exec chmod 0444 {} +
-
 # Unprivileged user; the workspace and $HOME live on a Retain PVC mounted here.
 # fsGroup is ignored on local/hostPath volumes, so the owner is set explicitly.
 # The Node base image already ships a `node` user at uid 1000, so it must go
