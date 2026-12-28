@@ -105,7 +105,7 @@ directory: it commits locally, submits the change as patch text over mTLS
 `refs/heads/agent/<uid>/<slug>` and opens a **draft PR**. The agent never pushes. The
 canonical protected-path registry is
 `agent-security/services/agent-broker/policy/repos.yaml` (served at `GET /v1/policy`), and the
-validator enforces it; do not maintain a local copy. The registry declares six served
+validator enforces it; do not maintain a local copy. The registry declares seven served
 repositories and per-repo allow/deny globs plus PR blast-radius text. Sandbox-specific
 instructions, including the patch-submission commands, live in
 `images/opencode-sandbox/AGENTS.md`.

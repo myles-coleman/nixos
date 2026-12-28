@@ -12,10 +12,10 @@ fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
 [ -f "$AGENTS" ] || fail "missing $AGENTS"
 
-for repo in nixos homelab-cluster homelab-terraform ai-artifacts-vault game-panel game-proxies; do
+for repo in nixos homelab-cluster homelab-terraform ai-artifacts-vault game-panel game-proxies mexico-trip; do
   grep -qF "/home/agent/$repo" "$AGENTS" || fail "missing workspace path for $repo"
 done
-pass "AGENTS lists all six repository workspace paths"
+pass "AGENTS lists all seven repository workspace paths"
 
 for tool in nix tofu terragrunt gh kubectl vault-write agent-worktree; do
   grep -qF "\`$tool\`" "$AGENTS" || fail "missing absent-tool notice for $tool"
