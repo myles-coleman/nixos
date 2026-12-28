@@ -19,7 +19,11 @@
 #     when the policy cannot be fetched, this script refuses to run.
 #
 # Usage:
-#   collect-sandbox-patches.sh --repo <nixos|homelab-cluster> [options]
+#   collect-sandbox-patches.sh --repo <served-repo> [options]
+#
+# Supported repos are the served/patchable entries in the canonical registry
+# fetched from the validator (nixos, homelab-cluster, homelab-terraform,
+# ai-artifacts-vault, game-panel, game-proxies).
 set -euo pipefail
 
 NAMESPACE="${NAMESPACE:-agent-sandbox}"
@@ -37,8 +41,8 @@ usage() {
   cat <<'EOF'
 
 Options:
-  --repo NAME        Repository the patches target (required): nixos or
-                     homelab-cluster. Selects the allowlist section.
+  --repo NAME        Repository the patches target (required); must be a
+                     served/patchable entry in the fetched registry.
   --out DIR          Where to write collected patches (default ./sandbox-patches)
   --pod NAME         Read from this pod instead of resolving the label selector
   --namespace NS     Namespace of the sandbox (default agent-sandbox)
@@ -80,11 +84,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-[ -n "$REPO" ] || die "--repo is required (nixos or homelab-cluster)"
-case "$REPO" in
-  nixos | homelab-cluster) ;;
-  *) die "unsupported repository: $REPO" ;;
-esac
+[ -n "$REPO" ] || die "--repo is required (a served repository name)"
 if [ -n "$POLICY_FILE" ] && [ -z "$FROM_DIR" ]; then
   die "--policy-file is only allowed with --from-dir"
 fi
@@ -137,6 +137,49 @@ if ! fetch_policy >"$POLICY" 2>/dev/null; then
   die "policy unavailable: refusing to run without the validator allowlist"
 fi
 [ -s "$POLICY" ] || die "policy unavailable: the validator returned an empty allowlist"
+
+# The registry declares served/patchable explicitly. Reject unknown or
+# non-patchable repositories from the fetched policy, never from a local list.
+validate_repo_policy() {
+  python3 - "$REPO" "$POLICY" <<'PY'
+import sys
+
+repo = sys.argv[1]
+text = open(sys.argv[2], encoding="utf-8").read()
+repos, cur = {}, None
+for raw in text.splitlines():
+    if not raw.strip() or raw.lstrip().startswith("#"):
+        continue
+    indent = len(raw) - len(raw.lstrip())
+    line = raw.strip()
+    if line == "repos:":
+        continue
+    if indent == 2 and line.endswith(":"):
+        cur = line[:-1]
+        repos[cur] = {"served": False, "patchable": False}
+    elif indent == 4 and cur:
+        if line.startswith("served:"):
+            repos[cur]["served"] = line.split(":", 1)[1].strip().lower() == "true"
+        elif line.startswith("patchable:"):
+            repos[cur]["patchable"] = line.split(":", 1)[1].strip().lower() == "true"
+
+if repo not in repos:
+    sys.exit(3)
+if not (repos[repo]["served"] and repos[repo]["patchable"]):
+    sys.exit(4)
+PY
+}
+
+set +e
+validate_repo_policy
+repo_rc=$?
+set -e
+case "$repo_rc" in
+  0) ;;
+  3) die "unsupported repository: $REPO (not in the served registry)" ;;
+  4) die "repository '$REPO' is not served and patchable in the registry" ;;
+  *) die "could not parse repository registry" ;;
+esac
 
 # ── path extraction and evaluation ────────────────────────────────────────────
 patch_paths() {

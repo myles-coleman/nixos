@@ -28,6 +28,10 @@ version: 1
 default: deny
 repos:
   nixos:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging triggers deploy-rs for homelab and bee-gpu-server.
     allow:
       - "docs/**"
       - "modules/**"
@@ -35,10 +39,56 @@ repos:
       - "flake.nix"
       - "modules/sops.nix"
   homelab-cluster:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging triggers ArgoCD reconciliation.
     allow:
       - "manifests/cluster/**"
     deny:
       - "manifests/cluster/kustomization.yaml"
+  homelab-terraform:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging applies Terragrunt units.
+    allow:
+      - "modules/**"
+      - "docs/**"
+    deny:
+      - "bootstrap/**"
+      - "root.hcl"
+  ai-artifacts-vault:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging edits the vault.
+    allow:
+      - "docs/**/*.md"
+      - "*/docs/**/*.md"
+    deny:
+      - "bin/**"
+  game-panel:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging publishes an image.
+    allow:
+      - "cmd/**"
+      - "internal/**"
+    deny:
+      - "go.mod"
+      - "Dockerfile"
+  game-proxies:
+    served: true
+    patchable: true
+    blast_radius: |
+      Merging applies game-proxies Terraform.
+    allow:
+      - "games.yaml"
+      - "ec2/**"
+    deny:
+      - "bootstrap/**"
 EOF
 
 # make_patch <repo-subdir> <relative path> <content> → prints a real git patch
@@ -138,6 +188,34 @@ make_patch x modules/foo.nix "{ }" >"$WORK/case-mode/mode.patch"
 "$SCRIPT" --repo nixos --from-dir "$WORK/case-mode" \
   --policy-file "$WORK/policy.yaml" --out "$WORK/out-mode" >"$WORK/out" 2>&1 || fail "modules patch refused"
 pass "allowed module patch is collected"
+
+# ── 9. new registry repos are accepted and their globs respected ────────────
+mkdir -p "$WORK/case-new-allowed" "$WORK/case-new-denied"
+make_patch x cmd/game-panel/main.go "package main" >"$WORK/case-new-allowed/allowed.patch"
+"$SCRIPT" --repo game-panel --from-dir "$WORK/case-new-allowed" \
+  --policy-file "$WORK/policy.yaml" --out "$WORK/out-new" >"$WORK/out" 2>&1 || fail "game-panel allowed patch refused"
+[ -f "$WORK/out-new/allowed.patch" ] || fail "game-panel allowed patch was not written"
+make_patch x go.mod "module x" >"$WORK/case-new-denied/denied.patch"
+set +e
+"$SCRIPT" --repo game-panel --from-dir "$WORK/case-new-denied" \
+  --policy-file "$WORK/policy.yaml" --out "$WORK/out-new-denied" >"$WORK/out" 2>&1
+rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "game-panel denied patch exit = $rc, want 1"
+grep -q "go.mod" "$WORK/out" || fail "game-panel denial did not name go.mod"
+pass "new registry repo globs are applied"
+
+# ── 10. unknown repo is rejected ────────────────────────────────────────────
+mkdir -p "$WORK/case-unknown"
+make_patch x docs/guide.md "hello" >"$WORK/case-unknown/unknown.patch"
+set +e
+"$SCRIPT" --repo agent-security --from-dir "$WORK/case-unknown" \
+  --policy-file "$WORK/policy.yaml" --out "$WORK/out-unknown" >"$WORK/out" 2>&1
+rc=$?
+set -e
+[ "$rc" -eq 2 ] || fail "unknown repo exit = $rc, want 2"
+grep -qi "unsupported repository" "$WORK/out" || fail "unknown repo did not explain itself"
+pass "unknown repository is rejected"
 
 echo
 echo "all collect-sandbox-patches tests passed"
