@@ -1,8 +1,8 @@
-# AGENTS.md — sandbox agent instructions (spec 20; revised by specs 21 and 30)
+# AGENTS.md — sandbox agent instructions (spec 20; revised by specs 21, 30, and 35)
 
 This file overrides the `nixos` repo's own `AGENTS.md` for agents running **inside** the
 Kubernetes Agent Sandbox. It is the sandbox-specific instructions file required by spec 20,
-Unit 4, and revised by spec 21, Unit 2 and spec 30, Unit 5.
+Unit 4, and revised by spec 21, Unit 2, spec 30, Unit 5, and spec 35.
 
 ## You are edit-only: there is no Nix here
 
@@ -22,7 +22,17 @@ and the Nix daemon socket. Neither is possible in a Kubernetes pod, so:
 - **Edit files.** The operator (or CI) builds, tests, and deploys.
 
 If a task genuinely needs a tool that is not present, say so in your final message and stop —
-do not loop on `nix-shell`.
+do not loop on `nix-shell`. Skills in this image reference tools that are deliberately absent:
+`nix`, `tofu`, `terragrunt`, `gh`, `kubectl`, `vault-write`, and `agent-worktree` are not
+installed. Report that the tool is unavailable and stop.
+
+## Skills are seeded by the operator
+
+The full 18-skill `ai-skills` catalog is seeded by the operator into the workspace at
+`/home/agent/.agents/skills/` (OpenCode discovers the `~/.agents/skills` compatibility
+path automatically). It is not baked into the image and may lag the operator's catalog;
+read and follow the available skills, and report when a skill needs a tool that is absent.
+Do not try to modify or reinstall the seeded skills. No MCP servers are configured.
 
 ## You cannot push. Submit a patch to the validator.
 
@@ -34,17 +44,36 @@ a path to host root, not just to a commit.
 
 So the handoff is a patch submission, not a push and not a patch directory. Do this:
 
-1. Work on the copy that is already in the workspace (`/home/agent/nixos` or
-   `/home/agent/homelab-cluster`). **You cannot clone or fetch from the internet** (see
-   Network below). It was materialised by the operator from a git bundle at a pinned revision,
-   so it may lag behind `main`. Before you change anything, record the base commit you are
-   building on:
+1. Work on the copy that is already in the workspace. There are real-history clones of all
+   six repositories at `/home/agent/nixos`, `/home/agent/homelab-cluster`,
+   `/home/agent/homelab-terraform`, `/home/agent/ai-artifacts-vault`,
+   `/home/agent/game-panel`, and `/home/agent/game-proxies`. **You cannot clone or fetch
+   from the internet** (see Network below). Before you change anything, record the base
+   commit you are building on. There are two paths:
 
-   ```bash
-   BASE_COMMIT=$(git rev-parse HEAD)
-   ```
+   - **Operator-seeded real-history clone** (the normal workspace copy): its `HEAD` is the
+     real `main` commit, so use:
 
-   Say so in your final message if the seeded revision matters for the change.
+     ```bash
+     BASE_COMMIT=$(git rev-parse HEAD)
+     ```
+
+   - **A repository fetched as a synthetic validator bundle**: the bundle contains a
+     parentless commit carrying the tree, so its `HEAD` is **not** an ancestor of real
+     `main`. Never use `git rev-parse HEAD` there. Read the real tip from the
+     `X-Bundle-Commit` response header instead:
+
+     ```bash
+     curl -sS --fail --cacert /certs/ca.crt --cert /certs/tls.crt --key /certs/tls.key \
+       -D /tmp/bundle.headers -o /tmp/repo.bundle \
+       https://validator.agent.internal:8443/v1/repos/<repo>/bundle
+     BASE_COMMIT=$(tr -d '\r' < /tmp/bundle.headers \
+       | awk 'BEGIN{IGNORECASE=1} /^x-bundle-commit:/ {print $2}')
+     ```
+
+   Say so in your final message if the seeded revision matters for the change. On
+   `stale-base`, re-fetch the bundle, record the new `X-Bundle-Commit`, rebase locally,
+   and resubmit; never force anything.
 2. Create a branch and commit your work locally:
 
    ```bash
@@ -90,33 +119,42 @@ Rules:
 - **Never** put a secret, token or private key in a commit message, a patch, or a file.
 - One logical change per submission. A change a reviewer cannot review in one sitting will be
   rejected.
-- Every changed path is judged against the canonical per-repo allowlist at
-  `homelab-cluster/services/agent-broker/policy/repos.yaml`, served by the validator at
-  `GET /v1/policy` and enforced on every submission (default deny; deny always wins). Do not
+- Every changed path is judged against the canonical per-repo registry/allowlist at
+  `agent-security/services/agent-broker/policy/repos.yaml`, served by the validator at
+  `GET /v1/policy` and enforced on every submission (default deny; deny always wins). The
+  registry covers `nixos`, `homelab-cluster`, `homelab-terraform`, `ai-artifacts-vault`,
+  `game-panel`, and `game-proxies`; `agent-security` is deliberately outside it. Do not
   try to work around a denied path — it returns `4xx` with `rule_id=path-not-allowed`. If your
   change genuinely needs a protected path, say so explicitly and stop.
 
 ## Network
 
-There is **no internet at all** in this sandbox. `HTTP_PROXY`/`HTTPS_PROXY` point at a forward
-proxy whose allowlist is empty: **every** outbound request is denied and logged. There is also
-no DNS.
+There is **no general internet and no DNS** in this sandbox. `HTTP_PROXY`/`HTTPS_PROXY` point
+at the in-cluster squid forward proxy, whose allowlist contains exactly one host:
+`opencode.ai` (the opt-in hosted model provider). **Every other destination is denied and
+logged.**
 
-- **Do not** `git clone`, `git fetch`, `git pull`, `npm install`, `pip install`, `curl` or
-  `wget` anything external. They will fail, and the failure is the intended behaviour, not a
-  bug to work around.
-- The workspace copy is seeded by the operator. Work with what is there.
-- The only reachable services are the model endpoint (by IP literal) and the validator at
-  `https://validator.agent.internal:8443`. The validator name comes from a `hostAliases` entry
-  and is excluded from the proxy via `NO_PROXY`; both bypass the squid path. `curl` to the
-  validator is the patch handoff described above; `curl` anywhere else is a failure of the
-  allowlist, not something to retry.
+- **Do not** `git clone`, `git fetch`, `git pull`, `npm install`, `pip install`, or `curl`
+  GitHub or any other external host. They will fail, and the failure is the intended
+  behaviour, not a bug to work around.
+- `opencode.ai` is reachable through the proxy for the opt-in hosted model path:
+  `curl -x "$HTTPS_PROXY" https://opencode.ai/` is expected to succeed, while the same
+  request to any other host is refused. Do not use that channel to fetch code or packages.
+- The workspace copies are seeded by the operator. Work with what is there.
+- The only reachable services are the model endpoints (Strata by IP literal; the optional
+  `opencode-go/deepseek-v4.1-flash` model via the `opencode.ai` proxy allowlist) and the
+  validator at `https://validator.agent.internal:8443`. The validator name comes from a
+  `hostAliases` entry and is excluded from the proxy via `NO_PROXY`; both Strata and the
+  validator bypass the squid path. `curl` to the validator is the patch handoff described
+  above; `curl` anywhere else except the single approved host is a failure of the allowlist,
+  not something to retry.
 - If a task genuinely needs a dependency that is not present, say so and stop. Do not retry.
 
 ## Secrets
 
-Never print, commit, or echo secrets (the model API key, the server password). They are
-injected into the environment by External Secrets; use them, do not inspect them.
+Never print, commit, or echo secrets (the model API keys `STRATA_API_KEY` and
+`OPENCODE_API_KEY`, the server password). They are injected into the environment by External
+Secrets; use them, do not inspect them.
 
 ## Sandbox posture
 
@@ -133,7 +171,9 @@ A write anywhere else fails with `Read-only file system`. That is the posture, n
 
 Your workspace and `$HOME` (including the OpenCode session DB and tool caches) are on a
 `local-path` PVC with reclaim `Retain`, pre-created so an ArgoCD prune or a `Sandbox` delete
-cannot wipe your work. Keep heavy artifacts on that volume, not in `/tmp`.
+cannot wipe your work. Keep heavy artifacts on that volume, not in `/tmp`. The six seeded
+repositories live under `/home/agent/<repo>`; the operator-seeded skills live at
+`/home/agent/.agents/skills/`.
 
 ## The kernel you see is not the host kernel
 

@@ -214,7 +214,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6.0.2
       - name: Verify sandbox Dockerfile toolchain
-        run: ./scripts/tests/test-sandbox-dockerfile.sh
+        run: |
+          ./scripts/tests/test-sandbox-dockerfile.sh
+          ./scripts/tests/test-sandbox-instructions.sh
 
   closure-diff:
     needs: [changes, build-x86]
