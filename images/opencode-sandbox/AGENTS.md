@@ -45,11 +45,11 @@ a path to host root, not just to a commit.
 So the handoff is a patch submission, not a push and not a patch directory. Do this:
 
 1. Work on the copy that is already in the workspace. There are real-history clones of all
-   six repositories at `/home/agent/nixos`, `/home/agent/homelab-cluster`,
+   seven repositories at `/home/agent/nixos`, `/home/agent/homelab-cluster`,
    `/home/agent/homelab-terraform`, `/home/agent/ai-artifacts-vault`,
-   `/home/agent/game-panel`, and `/home/agent/game-proxies`. **You cannot clone or fetch
-   from the internet** (see Network below). Before you change anything, record the base
-   commit you are building on. There are two paths:
+   `/home/agent/game-panel`, `/home/agent/game-proxies`, and `/home/agent/mexico-trip`.
+   **You cannot clone or fetch from the internet** (see Network below). Before you change
+   anything, record the base commit you are building on. There are two paths:
 
    - **Operator-seeded real-history clone** (the normal workspace copy): its `HEAD` is the
      real `main` commit, so use:
@@ -123,7 +123,8 @@ Rules:
   `agent-security/services/agent-broker/policy/repos.yaml`, served by the validator at
   `GET /v1/policy` and enforced on every submission (default deny; deny always wins). The
   registry covers `nixos`, `homelab-cluster`, `homelab-terraform`, `ai-artifacts-vault`,
-  `game-panel`, and `game-proxies`; `agent-security` is deliberately outside it. Do not
+  `game-panel`, `game-proxies`, and `mexico-trip`; `agent-security` is deliberately
+  outside it. Do not
   try to work around a denied path — it returns `4xx` with `rule_id=path-not-allowed`. If your
   change genuinely needs a protected path, say so explicitly and stop.
 
@@ -171,7 +172,7 @@ A write anywhere else fails with `Read-only file system`. That is the posture, n
 
 Your workspace and `$HOME` (including the OpenCode session DB and tool caches) are on a
 `local-path` PVC with reclaim `Retain`, pre-created so an ArgoCD prune or a `Sandbox` delete
-cannot wipe your work. Keep heavy artifacts on that volume, not in `/tmp`. The six seeded
+cannot wipe your work. Keep heavy artifacts on that volume, not in `/tmp`. The seven seeded
 repositories live under `/home/agent/<repo>`; the operator-seeded skills live at
 `/home/agent/.agents/skills/`.
 

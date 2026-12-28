@@ -23,7 +23,7 @@
 #
 # Supported repos are the served/patchable entries in the canonical registry
 # fetched from the validator (nixos, homelab-cluster, homelab-terraform,
-# ai-artifacts-vault, game-panel, game-proxies).
+# ai-artifacts-vault, game-panel, game-proxies, mexico-trip).
 set -euo pipefail
 
 NAMESPACE="${NAMESPACE:-agent-sandbox}"
