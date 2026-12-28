@@ -4,6 +4,24 @@
   lib,
   ...
 }: {
+  # Keep Docker bridge networks out of 172.16.0.0/12. The default pool starts
+  # at 172.17.0.0/16 and allocates 172.18.0.0/16, 172.19.0.0/16, ... to
+  # user-defined networks. On this roaming laptop that collides with captive
+  # portals that advertise 172.18.0.1 as their DNS server: the local bridge
+  # owns the address, so systemd-resolved gets an instant connection refused
+  # and returns SERVFAIL (Aeromexico inflight WiFi, 2026-12-31). Allocate
+  # Docker networks from 10.99.0.0/16 instead. Existing bridge networks keep
+  # their old subnets until removed with `docker network prune` (or an
+  # explicit `docker network rm`).
+  virtualisation.docker.daemon.settings = {
+    "default-address-pools" = [
+      {
+        base = "10.99.0.0/16";
+        size = 24;
+      }
+    ];
+  };
+
   # Break-glass link to the protecli-vault's management port (enp6s0).
   # The Vault is headless: a cable from this laptop to enp6s0 plus a
   # 192.168.200.0/24 address is the only way back in after a bad network
