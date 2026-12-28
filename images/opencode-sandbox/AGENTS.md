@@ -88,10 +88,10 @@ So the handoff is a patch submission, not a push and not a patch directory. Do t
 
    ```bash
    git diff "$BASE_COMMIT"..HEAD > /tmp/change.patch
-   jq -n --arg repo nixos --arg base "$BASE_COMMIT" \
+   jq -n --arg repo nixos --arg base "$BASE_COMMIT" --arg slug "<short-slug>" \
          --arg msg "$(git log -1 --format=%B)" --arg title "$(git log -1 --format=%s)" \
          --arg body "<what changed and why>" --rawfile patch /tmp/change.patch \
-         '{repo:$repo, base_commit:$base, commit_message:$msg, title:$title, body:$body, patch:$patch}' \
+         '{repo:$repo, base_commit:$base, slug:$slug, commit_message:$msg, title:$title, body:$body, patch:$patch}' \
          > /tmp/patch-request.json
    curl --fail-with-body --silent --show-error \
      --cacert /certs/ca.crt --cert /certs/tls.crt --key /certs/tls.key \
