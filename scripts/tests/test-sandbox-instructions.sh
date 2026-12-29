@@ -36,4 +36,11 @@ grep -qF '/home/agent/.agents/skills' "$AGENTS" || fail "AGENTS does not name op
 grep -qiF 'MCP' "$AGENTS" || fail "AGENTS does not state no MCP servers"
 pass "AGENTS documents seeded skills and no MCP"
 
+grep -qF '/v1/repos/<repo>/prs/<slug>/checks' "$AGENTS" || fail "AGENTS does not document CI checks endpoint"
+grep -qF '"update": true' "$AGENTS" || fail "AGENTS does not document PR update mode"
+grep -qF '"slug": "<short-slug>"' "$AGENTS" || fail "AGENTS does not require a stable slug"
+grep -qF 'link the draft PR' "$AGENTS" || fail "AGENTS does not require linking the opened PR"
+grep -qF 'pr.url' "$AGENTS" || fail "AGENTS does not explain how to obtain the PR URL"
+pass "AGENTS documents own-PR CI checks, fast-forward updates, and PR linking"
+
 printf 'OK: %d instruction checks passed\n' "$PASS"

@@ -88,10 +88,10 @@ So the handoff is a patch submission, not a push and not a patch directory. Do t
 
    ```bash
    git diff "$BASE_COMMIT"..HEAD > /tmp/change.patch
-   jq -n --arg repo nixos --arg base "$BASE_COMMIT" \
+   jq -n --arg repo nixos --arg base "$BASE_COMMIT" --arg slug "<short-slug>" \
          --arg msg "$(git log -1 --format=%B)" --arg title "$(git log -1 --format=%s)" \
          --arg body "<what changed and why>" --rawfile patch /tmp/change.patch \
-         '{repo:$repo, base_commit:$base, commit_message:$msg, title:$title, body:$body, patch:$patch}' \
+         '{repo:$repo, base_commit:$base, slug:$slug, commit_message:$msg, title:$title, body:$body, patch:$patch}' \
          > /tmp/patch-request.json
    curl --fail-with-body --silent --show-error \
      --cacert /certs/ca.crt --cert /certs/tls.crt --key /certs/tls.key \
@@ -100,17 +100,57 @@ So the handoff is a patch submission, not a push and not a patch directory. Do t
      --data @/tmp/patch-request.json
    ```
 
-   The client certificate is mounted under `/certs/` by cert-manager; it is the only proof of
-   identity the validator accepts. `POST /v1/patches` returns `202` with `{bundle_sha256,
-   canonical_hash, commit_sha, tree_sha}` on acceptance, or a structured `4xx` carrying a
-   stable `rule_id` and a one-sentence reason. On `stale-base` (your base is no longer an
-   ancestor of `main`), re-fetch `GET /v1/repos/{repo}/bundle`, rebase onto the new tip, and
-   resubmit. Never force anything.
+   Include a stable `"slug": "<short-slug>"` in every submission (for example
+   `"slug": "fix-ci-loop"`); updates must reuse the same slug. The client certificate is
+   mounted under `/certs/` by cert-manager; it is the only proof of identity the validator
+   accepts. `POST /v1/patches` returns `202` with `{bundle_sha256, canonical_hash,
+   commit_sha, tree_sha}` on acceptance, or a structured `4xx` carrying a stable `rule_id`
+   and a one-sentence reason. On `stale-base` (your base is no longer an ancestor of `main`),
+   re-fetch `GET /v1/repos/{repo}/bundle`, rebase onto the new tip, and resubmit. Never force
+   anything.
 4. The validator applies the patch to a clean worktree, enforces the shared allowlist, and
    scans the applied tree, the commit message, and the PR body. A verified bundle then goes to
    the publisher, which pushes `refs/heads/agent/<uid>/<slug>` and opens a **draft PR**. You
-   never see a push credential; the draft PR appears without you.
-5. Tell the operator what you changed and why in your final message.
+   never see a push credential; the draft PR appears without you. After a successful
+   submission, read `pr.url` for the opened draft PR from
+   `GET /v1/repos/<repo>/prs/<slug>/checks` so you can link it. Never invent or guess a PR
+   URL; if the checks request returns `pr-not-found` immediately after submission, retry it
+   once and otherwise report the repo and slug instead.
+5. Tell the operator what you changed and why in your final message, and **link the draft PR
+   you opened for the change** using its `pr.url` (including the PR number when available).
+   If you updated an existing PR, link that same PR and include its current CI status.
+
+## Check CI and update your draft PR
+
+You can read CI feedback for your own draft PR through the validator over mTLS:
+
+```bash
+curl -sS --fail --cacert /certs/ca.crt --cert /certs/tls.crt --key /certs/tls.key \
+  "https://validator.agent.internal:8443/v1/repos/<repo>/prs/<slug>/checks" | jq
+```
+
+The response contains `pr` (`number`, `url`, `state`, `draft`, `head_sha`, `base_sha`) and
+`checks` entries with `name`, `status`, `conclusion`, `url`, `output_title`,
+`output_summary`, `annotations` (path/line/level/message), and a redacted, bounded
+`log_excerpt` for failed checks. Log excerpts are truncated and redacted; annotations are
+usually the most actionable. Only your own open PR (same sandbox UID and slug) is visible.
+
+If CI is failing:
+
+1. Fix locally on the same local branch and commit. Keep the original `BASE_COMMIT` (or use
+   the newer main tip you rebased onto).
+2. Regenerate the full patch against that base:
+   `git diff "$BASE_COMMIT"..HEAD > /tmp/change.patch`.
+3. Resubmit with the **same `slug`** and add `"update": true` to the JSON body (same
+   `repo`, `base_commit`, `title`, `body`, `commit_message`, `patch` fields). The validator
+   creates a follow-up commit on top of the current PR head and the publisher fast-forwards
+   the existing branch and refreshes the draft PR; it never creates a second PR or force
+   pushes. The response is still `202` with the four hashes.
+4. Call the checks endpoint again for the new head SHA. If the endpoint returns
+   `pr-not-found`, there is no open PR for that slug (submit without `update` or check the
+   slug). On an update `stale-base` means the PR head moved or the base is no longer valid;
+   re-read the PR checks endpoint and resubmit based on the current state. Never use a
+   different slug for an update.
 
 Rules:
 
