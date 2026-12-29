@@ -3,19 +3,19 @@
 # AMD64 sandbox image for the OpenCode agent instance that runs as a Kubernetes
 # Agent Sandbox under gVisor (spec 20, Unit 4).
 #
-# Deliberately NOT pinned to the flake's `opencodeV2` input, which stays at
-# 2.0.23 for the desktop. Upstream's node_modules fixed-output derivation hashes
+# Deliberately NOT pinned to the flake's `opencodeV2` package, which stays at
+# 2.4.3 for the desktop. Upstream's node_modules fixed-output derivation hashes
 # are calibrated against a single bun version (anomalyco/opencode#49063), so
 # building a recent tag from source fails with a hash mismatch on both x86_64
 # builders — verified for v2.4.3 and v2.4.0. This image installs the npm
 # artifact instead (a prebuilt binary), which never touches that derivation, so
-# the sandbox can carry the version whose OTel spans name their tool while CI
-# keeps building the desktop input.
+# the sandbox can carry 2.6.7 (transcription endpoint + Web GUI plugins) while
+# CI keeps building the desktop input.
 #
-# Distribution: v2 is NOT published as a GitHub release asset (the `v2.4.3` git
-# tag has no GitHub Release), and it is not on the `opencode-ai` npm package
-# (whose `latest` is the v1 line). The published artifact for the v2 line is the
-# npm package `@opencode/cli`, whose per-platform binary arrives via the
+# Distribution: v2 is NOT published as a GitHub release asset (a v2 git tag has
+# no GitHub Release), and it is not on the `opencode-ai` npm package (whose
+# `latest` is the v1 line). The published artifact for the v2 line is the npm
+# package `@opencode/cli`, whose per-platform binary arrives via the
 # `@opencode/cli-linux-x64` optional dependency. Install that, pinned by version.
 #
 # This image is amd64-only and can only ever schedule on the dedicated amd64
@@ -23,8 +23,8 @@
 # arm64 requirement is a deliberate, node-scoped exception for this workload.
 #
 # Build:
-#   docker build --platform linux/amd64 -t ghcr.io/myles-coleman/opencode-sandbox:v2.4.3 .
-#   docker push ghcr.io/myles-coleman/opencode-sandbox:v2.4.3
+#   docker build --platform linux/amd64 -t ghcr.io/myles-coleman/opencode-sandbox:v2.6.7 .
+#   docker push ghcr.io/myles-coleman/opencode-sandbox:v2.6.7
 #
 # CI builds and pushes this image from .github/workflows/build-images.yaml, and
 # runs ./check-tools.sh against the built image BEFORE the push (spec 30,
@@ -61,7 +61,7 @@ RUN cargo install --locked --root /out \
 
 FROM --platform=linux/amd64 node:22-bookworm-slim
 
-ARG OPENCODE_VERSION=2.4.3
+ARG OPENCODE_VERSION=2.6.7
 
 # Debian package pins (spec 30, FR-56). These are exact archive versions, so a
 # bookworm point release that respins git or curl makes the apt-get install fail

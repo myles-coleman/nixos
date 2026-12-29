@@ -55,7 +55,7 @@ case "${1:-}" in
   tag)
     [ "$#" -ge 2 ] || die_usage "tag needs an image name"
     case "$2" in
-      opencode-sandbox) echo "2.4.3" ;;
+      opencode-sandbox) echo "2.6.7" ;;
       squid) echo "6.14" ;;
       *)
         printf 'ci-image-matrix: unknown image %s\n' "$2" >&2
