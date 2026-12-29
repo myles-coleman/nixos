@@ -27,6 +27,13 @@ in {
       ]);
 
     networking.hostName = "node1";
+    # Longhorn's instance-manager runs on every Longhorn worker with no memory
+    # request (Longhorn 1.11.2 has no per-pod memory request key). It observed
+    # 440-650 MiB on node1-node3, and 99% request filling plus that unaccounted
+    # memory starved kubelet/containerd on node3 on 2026-12-28. Withhold an
+    # extra 500 MiB from allocatable on the 4 GiB workers so the scheduler
+    # cannot pack requests to 99% again: allocatable becomes ~2625 MiB.
+    k3sAgent.systemReserved = "cpu=100m,memory=800Mi";
     networking.interfaces.end0.ipv4.addresses = [
       {
         address = "10.0.0.141";
