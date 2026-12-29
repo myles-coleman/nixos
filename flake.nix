@@ -27,7 +27,7 @@
       url = "github:nvmd/nixos-raspberrypi/main";
     };
     deploy-rs = {
-      url = "github:serokell/deploy-rs/34e1c5895f8bfd00e2dfb12548c0041407dce717";
+      url = "github:serokell/deploy-rs/0ce0cab976b2b9fad4ebbe21d366300830f4a67a";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     disko = {
