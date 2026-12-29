@@ -23,7 +23,7 @@ and [age](https://github.com/FiloSottile/age), decrypted on each host at activat
 | Path | Contents | Recipients |
 | --- | --- | --- |
 | `secrets/common.yaml` | `tailscale_auth_key`, `k3s_server_token` | admin + Tailscale/k3s consumers |
-| `secrets/hosts/homelab.yaml` | `vaultwarden_backup_s3_access_key_id`, `vaultwarden_backup_s3_secret_access_key` (from the `s3-backups` unit outputs) | admin + `homelab` |
+| `secrets/hosts/homelab.yaml` | `vaultwarden_backup_s3_access_key_id`, `vaultwarden_backup_s3_secret_access_key` (from the `s3-backups` unit outputs), `vaultwarden_backup_gatus_token` (matches Vaultwarden note `Gatus Vaultwarden backup push token`, UUID `6dcb1772-0cb1-4b99-a6fe-959cee1cd3fd`) | admin + `homelab` |
 | `secrets/hosts/protecli-vault.yaml` | `mullvad_wg_private_key`, `ap_password` | admin + `protecli-vault` |
 | `secrets/hosts/sandbox-node.yaml` | `tailscale_auth_key`, `k3s_agent_token` | admin + `sandbox-node` |
 | `secrets/hosts/games-node.yaml` | `tailscale_auth_key`, `k3s_agent_token` | admin + `games-node` |
@@ -75,6 +75,18 @@ SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt nix shell nixpkgs#sops -c sops sec
 5. Provision the key: `scripts/provision-host-key.sh <host>`.
 6. Set `sops.defaultSopsFile = ../../secrets/hosts/<host>.yaml;` (or `common.yaml`) in the
    host's `default.nix`.
+
+## Vaultwarden backup alert token
+
+`vaultwarden_backup_gatus_token` is a dedicated bearer token for the Gatus
+external endpoint that alerts on failed or stale Vaultwarden backups. The same
+value is stored in the Vaultwarden secure note `Gatus Vaultwarden backup push
+token` and synced into the cluster by External Secrets Operator. Rotate it by
+updating the Vaultwarden note and the sops ciphertext together, then redeploy
+`homelab` and restart the Gatus pod. The backup service pushes `success=true`
+after each successful run; an `OnFailure` unit and an hourly stale-manifest
+watchdog push `success=false`, and the Gatus 26h heartbeat covers a host that is
+offline. See `homelab-cluster/docs/operator-guide/runbooks/alerting.md`.
 
 ## Rotating or replacing a recipient key
 

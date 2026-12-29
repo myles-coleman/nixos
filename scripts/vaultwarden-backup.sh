@@ -27,6 +27,9 @@ umask 077
 #   LOCAL_RETENTION_DAYS prune local artifacts older than this after upload (default 14)
 #   AGE_IDENTITY         age identity for --verify (default $HOME/.config/sops/age/keys.txt)
 #   MANIFEST_OUT         also write the manifest here (optional; or --manifest-out)
+#   GATUS_PUSH_URL       Gatus external endpoint URL to push success=true (optional)
+#   GATUS_PUSH_TOKEN_FILE  bearer token file for GATUS_PUSH_URL (required when URL is set)
+#   GATUS_PUSH_SCRIPT    path to gatus-push.sh (required when GATUS_PUSH_URL is set)
 
 DATA_DIR="${DATA_DIR:-/home/bee/vaultwarden/data}"
 OUT_DIR="${OUT_DIR:-/var/lib/vaultwarden-backups}"
@@ -37,6 +40,9 @@ LOCAL_RETENTION_DAYS="${LOCAL_RETENTION_DAYS:-14}"
 AGE_IDENTITY="${AGE_IDENTITY:-${HOME:-/root}/.config/sops/age/keys.txt}"
 MANIFEST_OUT="${MANIFEST_OUT:-}"
 VERIFY_ARTIFACT="${VERIFY_ARTIFACT:-}"
+GATUS_PUSH_URL="${GATUS_PUSH_URL:-}"
+GATUS_PUSH_TOKEN_FILE="${GATUS_PUSH_TOKEN_FILE:-}"
+GATUS_PUSH_SCRIPT="${GATUS_PUSH_SCRIPT:-}"
 
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -83,7 +89,12 @@ Safety:
 Environment overrides:
   DATA_DIR, OUT_DIR, AGE_RECIPIENT, S3_URI, AWS_REGION,
   AWS_ACCESS_KEY_ID(_FILE), AWS_SECRET_ACCESS_KEY(_FILE),
-  LOCAL_RETENTION_DAYS, AGE_IDENTITY, MANIFEST_OUT, VERIFY_ARTIFACT.
+  LOCAL_RETENTION_DAYS, AGE_IDENTITY, MANIFEST_OUT, VERIFY_ARTIFACT,
+  GATUS_PUSH_URL, GATUS_PUSH_TOKEN_FILE, GATUS_PUSH_SCRIPT.
+
+When GATUS_PUSH_URL is set, a successful backup pushes success=true to Gatus.
+A failed push is logged as a warning and does not fail the backup; the 26h
+Gatus heartbeat remains the dead-man backstop.
 EOF
 }
 
@@ -149,8 +160,9 @@ load_secret_from_file() {
 # --- backup -----------------------------------------------------------------
 
 do_backup() {
-  local taken work payload artifact size sha integrity item upload key commit manifest
+  local taken work payload artifact size sha integrity item upload key commit manifest start_epoch elapsed
 
+  start_epoch="$(date +%s)"
   [ -n "$AGE_RECIPIENT" ] || die "AGE_RECIPIENT is required (or --recipient)"
   [ -d "$DATA_DIR" ] || die "data directory not found: $DATA_DIR"
   [ -f "${DATA_DIR}/db.sqlite3" ] || die "vaultwarden database not found: ${DATA_DIR}/db.sqlite3"
@@ -252,6 +264,21 @@ EOF
     printf '%s\n' "$manifest" >"$MANIFEST_OUT"
   fi
   printf '%s\n' "$manifest"
+
+  if [ -n "$GATUS_PUSH_URL" ]; then
+    elapsed=$(($(date +%s) - start_epoch))
+    if [ -n "$GATUS_PUSH_SCRIPT" ] && [ -r "$GATUS_PUSH_SCRIPT" ]; then
+      if ! "$GATUS_PUSH_SCRIPT" \
+        --url "$GATUS_PUSH_URL" \
+        --token-file "$GATUS_PUSH_TOKEN_FILE" \
+        --success \
+        --duration "${elapsed}s"; then
+        note "warning: Gatus success push failed (backup itself succeeded)"
+      fi
+    else
+      note "warning: GATUS_PUSH_URL is set but GATUS_PUSH_SCRIPT is missing or unreadable; skipping Gatus push"
+    fi
+  fi
 
   note "done. Verify with --verify ${artifact} before relying on it."
 }
