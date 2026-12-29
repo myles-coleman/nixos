@@ -17,7 +17,7 @@
 
   # Digest-pinned PUBLIC GHCR image. Built from ~/transcript-tool's Dockerfile;
   # pin the digest after `docker push` (the tag can move, the digest cannot).
-  image = "ghcr.io/myles-coleman/transcript-tool@sha256:f8cb77a1eb79ca9898a2bf61972693c5869e3d08eed4a0b97741911a4430591b";
+  image = "ghcr.io/myles-coleman/transcript-tool@sha256:e2dd50e9a77e803227093b963b0f5444bb8e40553edf6f64537462b317ff19ef";
 
   # 12 cores, but Strata shares this box and the GPU is the bottleneck anyway.
   threads = "8";
