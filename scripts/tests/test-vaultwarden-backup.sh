@@ -19,7 +19,7 @@ SCRIPT="$ROOT/scripts/vaultwarden-backup.sh"
 MODULE="$ROOT/hosts/homelab/modules/vaultwarden-backup.nix"
 HOST="$ROOT/hosts/homelab/default.nix"
 
-TOTAL=15
+TOTAL=23
 n=0
 fail() { printf 'FAIL %s/%s - %s\n' "$1" "$TOTAL" "$2" >&2; exit 1; }
 pass() { printf 'PASS %s/%s - %s\n' "$n" "$TOTAL" "$2"; }
@@ -129,7 +129,20 @@ if [ "${FAKE_AWS_FAIL:-0}" = "1" ]; then
 fi
 EOF
 
-chmod +x "$STUBBIN/sqlite3" "$STUBBIN/age" "$STUBBIN/age-keygen" "$STUBBIN/aws"
+cat >"$STUBBIN/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"$CAPTURE/curl.args"
+cat >>"$CAPTURE/curl.stdin"
+if [ "${FAKE_CURL_FAIL:-0}" = "1" ]; then
+  exit 22
+fi
+EOF
+
+chmod +x "$STUBBIN/sqlite3" "$STUBBIN/age" "$STUBBIN/age-keygen" "$STUBBIN/aws" "$STUBBIN/curl"
+TOKEN_FILE="$TMP/gatus-token"
+printf 'gatus-test-token\n' >"$TOKEN_FILE"
+GATUS_URL="https://status.example/api/v1/endpoints/system_vaultwarden-backup/external"
 
 make_data() { # dest
   local d="$1"
@@ -144,10 +157,13 @@ make_data() { # dest
 
 # 1. Syntax and executable bit.
 n=$((n + 1))
-[ -x "$SCRIPT" ] || fail "$n" "script is not executable"
-bash -n "$SCRIPT" || fail "$n" "script has a syntax error"
-pass "$n" "script is executable and parses"
+for helper in "$SCRIPT" "$ROOT/scripts/gatus-push.sh" "$ROOT/scripts/vaultwarden-backup-watchdog.sh"; do
+  [ -x "$helper" ] || fail "$n" "$helper is not executable"
+  bash -n "$helper" || fail "$n" "$helper has a syntax error"
+done
+pass "$n" "scripts are executable and parse"
 grep -q '^vaultwarden-backup.sh' <("$SCRIPT" --help) || fail "$n" "script --help did not print usage"
+grep -q '^gatus-push.sh' <("$ROOT/scripts/gatus-push.sh" --help) || fail "$n" "gatus-push --help did not print usage"
 
 # 2. Local backup: consistent snapshot, manifest and artifact mode.
 DATA="$TMP/data"
@@ -355,10 +371,141 @@ grep -q '^vaultwarden_backup_s3_access_key_id: ENC\[' "$SECRETS" ||
   fail "$n" "access key id is not sops-encrypted"
 grep -q '^vaultwarden_backup_s3_secret_access_key: ENC\[' "$SECRETS" ||
   fail "$n" "secret access key is not sops-encrypted"
+grep -q '^vaultwarden_backup_gatus_token: ENC\[' "$SECRETS" ||
+  fail "$n" "Gatus push token is not sops-encrypted"
 if grep -q 'ENC\[' "$SECRETS" && grep -q 'REPLACE_WITH_' "$SECRETS"; then
   # sops leaves encrypted values opaque; plaintext placeholders would be a leak.
   fail "$n" "plaintext placeholder found in secret file"
 fi
 pass "$n" "homelab sops secret file exists and values are encrypted"
+
+# 16. gatus-push --success sends the bearer token via stdin config and the right query.
+n=$((n + 1))
+: >"$CAPTURE/curl.args"
+: >"$CAPTURE/curl.stdin"
+"$ROOT/scripts/gatus-push.sh" --url "$GATUS_URL" --token-file "$TOKEN_FILE" \
+  --success --duration 12s >"$TMP/gatus-ok.out" 2>"$TMP/gatus-ok.err" ||
+  fail "$n" "gatus-push success failed: $(cat "$TMP/gatus-ok.err")"
+grep -q -- '--request POST' "$CAPTURE/curl.args" || fail "$n" "gatus-push did not use POST"
+grep -q -- '--url-query success=true' "$CAPTURE/curl.args" || fail "$n" "success=true missing"
+grep -q -- '--url-query duration=12s' "$CAPTURE/curl.args" || fail "$n" "duration missing"
+grep -q 'Authorization: Bearer gatus-test-token' "$CAPTURE/curl.stdin" ||
+  fail "$n" "bearer token not sent through curl config"
+if grep -q 'gatus-test-token' "$CAPTURE/curl.args"; then
+  fail "$n" "bearer token leaked into curl argv"
+fi
+pass "$n" "gatus-push success sends POST, query and stdin bearer token"
+
+# 17. gatus-push --failure sends success=false and the error message.
+n=$((n + 1))
+: >"$CAPTURE/curl.args"
+: >"$CAPTURE/curl.stdin"
+"$ROOT/scripts/gatus-push.sh" --url "$GATUS_URL" --token-file "$TOKEN_FILE" \
+  --failure "no fresh backup in 26h" >"$TMP/gatus-fail.out" 2>"$TMP/gatus-fail.err" ||
+  fail "$n" "gatus-push failure failed: $(cat "$TMP/gatus-fail.err")"
+grep -q -- '--url-query success=false' "$CAPTURE/curl.args" || fail "$n" "success=false missing"
+grep -q 'error=no fresh backup in 26h' "$CAPTURE/curl.args" || fail "$n" "error message missing"
+if grep -q 'gatus-test-token' "$CAPTURE/curl.args"; then
+  fail "$n" "bearer token leaked into curl argv"
+fi
+pass "$n" "gatus-push failure sends success=false and error"
+
+# 18. A successful backup pushes success=true to Gatus.
+n=$((n + 1))
+DATA_PUSH="$TMP/data-push"
+OUT_PUSH="$TMP/out-push"
+make_data "$DATA_PUSH"
+mkdir -p "$OUT_PUSH"
+chmod 700 "$OUT_PUSH"
+: >"$CAPTURE/curl.args"
+: >"$CAPTURE/curl.stdin"
+GATUS_PUSH_SCRIPT="$ROOT/scripts/gatus-push.sh" GATUS_PUSH_URL="$GATUS_URL" \
+  GATUS_PUSH_TOKEN_FILE="$TOKEN_FILE" \
+  "$SCRIPT" --data-dir "$DATA_PUSH" --out-dir "$OUT_PUSH" --recipient age1test \
+  >"$TMP/push.out" 2>"$TMP/push.err" ||
+  fail "$n" "backup with Gatus push failed: $(cat "$TMP/push.err")"
+grep -q -- '--url-query success=true' "$CAPTURE/curl.args" || fail "$n" "success push missing"
+grep -q 'Authorization: Bearer gatus-test-token' "$CAPTURE/curl.stdin" ||
+  fail "$n" "success push did not send token"
+[ "$(find "$OUT_PUSH" -maxdepth 1 -type f -name 'vaultwarden-*.tar.age' | wc -l)" -eq 1 ] ||
+  fail "$n" "backup artifact missing"
+pass "$n" "successful backup pushes success=true to Gatus"
+
+# 19. A failed Gatus push warns but keeps the backup successful.
+n=$((n + 1))
+OUT_PUSH_FAIL="$TMP/out-push-fail"
+mkdir -p "$OUT_PUSH_FAIL"
+chmod 700 "$OUT_PUSH_FAIL"
+: >"$CAPTURE/curl.args"
+FAKE_CURL_FAIL=1 GATUS_PUSH_SCRIPT="$ROOT/scripts/gatus-push.sh" \
+  GATUS_PUSH_URL="$GATUS_URL" GATUS_PUSH_TOKEN_FILE="$TOKEN_FILE" \
+  "$SCRIPT" --data-dir "$DATA_PUSH" --out-dir "$OUT_PUSH_FAIL" --recipient age1test \
+  >"$TMP/pushfail.out" 2>"$TMP/pushfail.err" ||
+  fail "$n" "backup failed when only the Gatus push failed"
+grep -q 'warning: Gatus success push failed' "$TMP/pushfail.err" ||
+  fail "$n" "push failure warning missing"
+[ "$(find "$OUT_PUSH_FAIL" -maxdepth 1 -type f -name 'vaultwarden-*.tar.age' | wc -l)" -eq 1 ] ||
+  fail "$n" "backup artifact missing after push failure"
+pass "$n" "failed Gatus push warns without failing the backup"
+
+# 20. Watchdog leaves a fresh manifest alone.
+n=$((n + 1))
+MANIFEST="$TMP/last-manifest.txt"
+NOW=200000
+touch -d "@$((NOW - 100))" "$MANIFEST"
+: >"$CAPTURE/curl.args"
+MANIFEST_FILE="$MANIFEST" MAX_AGE_SECONDS=93600 NOW_EPOCH="$NOW" \
+  GATUS_PUSH_SCRIPT="$ROOT/scripts/gatus-push.sh" GATUS_PUSH_URL="$GATUS_URL" \
+  GATUS_PUSH_TOKEN_FILE="$TOKEN_FILE" \
+  "$ROOT/scripts/vaultwarden-backup-watchdog.sh" >"$TMP/wd-fresh.out" 2>"$TMP/wd-fresh.err" ||
+  fail "$n" "watchdog failed on a fresh manifest"
+[ ! -s "$CAPTURE/curl.args" ] || fail "$n" "watchdog pushed despite fresh manifest"
+grep -q 'fresh manifest' "$TMP/wd-fresh.out" || fail "$n" "fresh message missing"
+pass "$n" "watchdog accepts a fresh manifest without pushing"
+
+# 21. Watchdog pushes a failure when the manifest is stale.
+n=$((n + 1))
+touch -d "@$((NOW - 94000))" "$MANIFEST"
+: >"$CAPTURE/curl.args"
+: >"$CAPTURE/curl.stdin"
+MANIFEST_FILE="$MANIFEST" MAX_AGE_SECONDS=93600 NOW_EPOCH="$NOW" \
+  GATUS_PUSH_SCRIPT="$ROOT/scripts/gatus-push.sh" GATUS_PUSH_URL="$GATUS_URL" \
+  GATUS_PUSH_TOKEN_FILE="$TOKEN_FILE" \
+  "$ROOT/scripts/vaultwarden-backup-watchdog.sh" >"$TMP/wd-stale.out" 2>"$TMP/wd-stale.err" ||
+  fail "$n" "watchdog failed to push stale manifest: $(cat "$TMP/wd-stale.err")"
+grep -q -- '--url-query success=false' "$CAPTURE/curl.args" || fail "$n" "stale push did not fail"
+grep -q 'error=no fresh Vaultwarden backup' "$CAPTURE/curl.args" ||
+  fail "$n" "stale error message missing"
+pass "$n" "watchdog pushes failure for a stale manifest"
+
+# 22. Watchdog pushes a failure when the manifest is missing.
+n=$((n + 1))
+: >"$CAPTURE/curl.args"
+: >"$CAPTURE/curl.stdin"
+MANIFEST_FILE="$TMP/absent-manifest" MAX_AGE_SECONDS=93600 NOW_EPOCH="$NOW" \
+  GATUS_PUSH_SCRIPT="$ROOT/scripts/gatus-push.sh" GATUS_PUSH_URL="$GATUS_URL" \
+  GATUS_PUSH_TOKEN_FILE="$TOKEN_FILE" \
+  "$ROOT/scripts/vaultwarden-backup-watchdog.sh" >"$TMP/wd-missing.out" 2>"$TMP/wd-missing.err" ||
+  fail "$n" "watchdog failed to push missing manifest: $(cat "$TMP/wd-missing.err")"
+grep -q -- '--url-query success=false' "$CAPTURE/curl.args" || fail "$n" "missing push did not fail"
+grep -q 'error=Vaultwarden backup manifest is missing' "$CAPTURE/curl.args" ||
+  fail "$n" "missing error message missing"
+pass "$n" "watchdog pushes failure for a missing manifest"
+
+# 23. Module wires OnFailure, watchdog, Gatus URL/token and timers.
+n=$((n + 1))
+for needle in \
+  'vaultwarden_backup_gatus_token' \
+  'GATUS_PUSH_URL' \
+  'GATUS_PUSH_TOKEN_FILE' \
+  'system_vaultwarden-backup' \
+  'gatus-push.sh' \
+  'vaultwarden-backup-watchdog.sh' \
+  'vaultwarden-backup-watchdog' \
+  'OnCalendar = "hourly"' \
+  'onFailure = ["vaultwarden-backup-failure.service"]'; do
+  grep -qF -- "$needle" "$MODULE" || fail "$n" "module missing $needle"
+done
+pass "$n" "module wires Gatus push, OnFailure notifier and hourly watchdog"
 
 printf '\nall %s assertions passed\n' "$TOTAL"
