@@ -32,9 +32,12 @@ in {
   # exists (see default.nix).
   networking.nameservers = ["127.0.0.1"];
 
-  # ── IPv4 forwarding (required for routing) ─────────────────────────
+  # ── IPv4 + IPv6 forwarding (required for routing) ──────────────────
   boot.kernel.sysctl = {
     "net.ipv4.conf.all.forwarding" = true;
+    # IPv6 is forwarded only on the tailnet exit path (firewall.nix); LAN
+    # segments and the Vault's own resolver stay IPv4-only.
+    "net.ipv6.conf.all.forwarding" = true;
     # Tailscale subnet-router traffic arrives on tailscale0 with a 100.64/10
     # source while its reverse path is the WAN default; strict rp_filter drops
     # it. Keep the policy loose (each segment bridge also sets
@@ -92,16 +95,26 @@ in {
           UseRoutes = true;
         };
         routes = [
-          # Fail-closed default for routing table 100. It must live on a link
-          # that stays up: networkd drops a network's routes when its link goes
-          # down, and wg0 is exactly the link that fails. `unreachable` (rather
-          # than a silent blackhole) makes Unbound's in-tunnel forwarder fail
-          # instantly, so `forward-first` falls back to recursion without a
-          # multi-second stall - and the query never leaks out the WAN.
+          # Fail-closed defaults for routing table 100, for both families. They
+          # must live on a link that stays up: networkd drops a network's routes
+          # when its link goes down, and wg0 is exactly the link that fails.
+          # `unreachable` (rather than a silent blackhole) makes Unbound's
+          # in-tunnel forwarder fail instantly, so `forward-first` falls back to
+          # recursion without a multi-second stall - and the query never leaks
+          # out the WAN. The IPv6 default keeps exit-node IPv6 fail-closed too.
+          # Linux clamps IPv6 route metrics to a floor of 1024, so the IPv6
+          # unreachable default must sit above the wg0 route at 2048; metric
+          # 1000 would win over wg0 and blackhole all exit IPv6.
           {
             Destination = "0.0.0.0/0";
             Table = 100;
             Metric = 1000;
+            Type = "unreachable";
+          }
+          {
+            Destination = "::/0";
+            Table = 100;
+            Metric = 2048;
             Type = "unreachable";
           }
         ];

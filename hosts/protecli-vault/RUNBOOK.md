@@ -2,7 +2,8 @@
 
 Operational runbook for the Vault as the sole home edge: five LAN segments, a
 DHCP/DNS plane, the Tailscale exit node + subnet router, and the Mullvad tunnel
-that exists only for tailnet exit-node clients.
+that carries tailnet exit-node clients (IPv4 and IPv6), the Vault's DNS
+forwarder, and the Vault's own IPv6 egress.
 
 Specs: `29-spec-protecli-vault-lan-segmentation` (segments, DNS, tailnet) and
 `05-spec-mullvad-tailscale-exit-gateway` (exit node, table 100, kill switch).
@@ -22,7 +23,9 @@ never advertised to the tailnet, and is the break-glass path. DNS is Pi-hole →
 Unbound, which forwards to Mullvad's in-tunnel resolver (`10.64.0.1`) over `wg0`
 with full recursion as its fallback. `wg0` (a single pinned Mullvad relay) also
 carries the tailnet exit-node clients (`tag:media-egress`: qBittorrent,
-Prowlarr), which fail closed when the tunnel is down.
+Prowlarr, and other opted-in devices), which fail closed when the tunnel is
+down. The exit path forwards both IPv4 and IPv6; LAN segments stay IPv4-only,
+and the Vault's own IPv6 uses `wg0` because it has no IPv6 WAN path.
 
 ## Segment matrix
 
@@ -59,7 +62,7 @@ Default deny. Everything else is dropped and logged.
 | printer | WAN | **denied** (LAN/tailnet-only appliance) |
 | any segment | tailnet | any (subnet-routing replies/requests) |
 | tailnet | any segment | any (subnet routing) |
-| tailnet | `wg0` | any (exit-node clients) |
+| tailnet | `wg0` | any IPv4 + IPv6 (exit-node clients) |
 | gaming | AI `10.30.0.10` | tcp/8080 |
 | wifi | printer `10.40.0.10` | tcp/22, 7125, 10088 |
 | homelab k3s nodes `10.0.0.140`–`144` | printer `10.40.0.10` | tcp/10088 (cluster `external-proxy`) |
@@ -141,8 +144,12 @@ ip rule                                      # [32749: to 10.64.0.1 uidrange unb
                                              #  10.40.0.0/24, 10.50.0.0/24 lookup main (32750-32754),
                                              #  then 192.168.200.0/24 lookup main (32764),
                                              #  then iif tailscale0 lookup 100 (32765)]
+ip -6 rule                                   # [same priorities, including 32765 iif tailscale0 lookup 100]
 ip route show table 100                      # [default dev wg0; unreachable default metric 1000;
                                              #  100.64.0.0/10 dev tailscale0]
+ip -6 route show table 100                   # [default dev wg0 metric 1024; unreachable default metric 2048;
+                                             #  fd7a:115c:a1e0::/48 dev tailscale0]
+ip -6 route show default                     # [default dev wg0 metric 1024: Vault host IPv6]
 ip route get 8.8.8.8 from 10.0.0.50 iif br-homelab   # [via enp1s0, NOT wg0]
 ```
 
@@ -153,6 +160,7 @@ networkctl status br-gaming                  # [DHCPServer active, leases]
 ss -lunp | grep ':67'                        # [nothing: Pi-hole DHCP is off]
 dig +short example.com @10.0.0.1             # [an address]
 dig +short example.com @127.0.0.1 -p 5335    # [an address: Unbound, via the wg0 forwarder]
+dig +short AAAA example.com @127.0.0.1 -p 5335  # [AAAA records still resolve; transport is IPv4-only]
 sudo journalctl -u unbound | tail            # [forwarder to 10.64.0.1, not raw recursion]
 ```
 
@@ -171,9 +179,13 @@ sudo ip link set wg0 up
 
 ```bash
 sudo nft list ruleset | tee /tmp/nft-$(date +%F).ruleset
-# [segment_prefixes set; per-bridge anti-spoof drops; mgmt deny; gaming->AI tcp/8080;
-#  wifi->printer tcp/22,7125,10088; k3s nodes 140-144->printer tcp/10088;
-#  printer->WAN drop; tailscale0->wg0 + wg0->tailscale0; bogon egress;
+# [segment_prefixes set; per-bridge anti-spoof drops; mgmt deny;
+#  tailscale0<->wg0 IPv6 exit accepts + IPv6 drop for everything else;
+#  gaming->AI tcp/8080; wifi->printer tcp/22,7125,10088;
+#  k3s nodes 140-144->printer tcp/10088; printer->WAN drop;
+#  IPv4 tailscale0->wg0 + wg0->tailscale0; bogon egress;
+#  `table ip6 nat` with `oifname "wg0" masquerade`;
+#  WAN MSS clamp 1220 on wg0 and tailscale0;
 #  exactly one `iifname "tailscale0" oifname "enp1s0" drop`]
 ```
 
@@ -252,6 +264,8 @@ tailscale debug prefs                        # [NetfilterMode 0; AdvertiseRoutes
                                              #  10.0.0.0/24, 10.20.0.0/24, 10.30.0.0/24,
                                              #  10.40.0.0/24, 10.50.0.0/24]
 tailscale status                             # [offers exit node; five subnet routes]
+sudo wg show wg0 allowed-ips                 # [peer 0.0.0.0/0, ::/0]
+ip -6 addr show dev wg0                      # [fc00:bbbb:bbbb:bb01::5:a94d/128]
 sudo nft list ruleset | grep ts-             # [nothing, including after a cold reboot]
 ```
 
@@ -259,7 +273,8 @@ On a remote tailnet client:
 
 ```bash
 tailscale set --exit-node=<vault>
-curl https://ifconfig.me                     # [a Mullvad exit IP]
+curl -4 https://ifconfig.me                  # [a Mullvad IPv4 exit IP]
+curl -6 https://ifconfig.me                  # [a Mullvad IPv6 exit IP, not the LAN's native IPv6]
 ping 10.50.0.1                               # [subnet routing works, once approved]
 tailscale set --exit-node=                   # (stop using the exit node)
 ```
@@ -273,7 +288,9 @@ Media egress must fail closed:
 ### 6. Watchdog
 
 ```bash
-sudo journalctl -u wg0-watchdog              # [emerg alert if the handshake is stale]
+sudo journalctl -u wg0-watchdog              # [emerg alert if the handshake is stale,
+                                             #  or if ping -I wg0 1.1.1.1 / ping -6 -I wg0
+                                             #  2606:4700:4700::1111 fails through wg0]
 ```
 
 ### 7. Secret hygiene
@@ -356,8 +373,9 @@ clients.
   recursion out the WAN instead of losing DNS for the house. The forwarder is
   pinned to `10.64.0.1` by a `uidrange` rule (priority 32759) into table 100; a
   bare user rule also captured the recursive fallback and sent it into the
-  blackhole (PR #146). Table 100's fail-closed default is `unreachable` at
-  metric 1000 on the WAN network, not a blackhole on `wg0`: networkd drops a
+  blackhole (PR #146). Table 100's fail-closed defaults are `unreachable` on
+  the WAN network (IPv4 metric 1000, IPv6 metric 2048 because Linux floors
+  IPv6 route metrics at 1024), not a blackhole on `wg0`: networkd drops a
   network's routes with its link, and `unreachable` makes the forwarder fail
   instantly rather than stalling. Pi-hole's only upstream is `127.0.0.1#5335`.
   DNSSEC validation stays on, so a hijacked answer is SERVFAIL. Accepted
@@ -367,10 +385,13 @@ clients.
   `FTLCONF_*` values into `pihole.toml`; removing the env var does not revert
   them. Same reason `FTLCONF_dns_interface=""` is explicit.
 - **Policy routing**: each bridge installs `to <subnet> lookup main`; the WAN
-  network installs `iif tailscale0 lookup 100`. Order matters: tailnet-to-LAN
-  must resolve through `main`, while internet-bound tailnet traffic falls into
-  table 100 (`wg0` + an `unreachable` default at metric 1000). `ManageForeignRoutingPolicyRules=no` keeps
-  networkd from deleting Tailscale's own 5210-5270 fwmark rules and table 52.
+  network installs `iif tailscale0 lookup 100` with `Family=both` (IPv4 and
+  IPv6). Order matters: tailnet-to-LAN must resolve through `main`, while
+  internet-bound tailnet traffic falls into table 100 (`wg0` + `unreachable`
+  defaults, IPv4 metric 1000 and IPv6 metric 2048). Table 100 also carries
+  `100.64.0.0/10` and `fd7a:115c:a1e0::/48` back out `tailscale0`.
+  `ManageForeignRoutingPolicyRules=no` keeps networkd from deleting
+  Tailscale's own 5210-5270 fwmark rules and table 52.
 - **Bridge netfilter**: `br_netfilter` is forced off
   (`bridge-netfilter-off.service`) because Docker loads it and it would feed
   each bridge's L2 frames to the routed `forward` chain (policy drop). Each
@@ -385,11 +406,16 @@ clients.
   generated from the segment matrix, so changing a subnet changes the routes.
 - **Mullvad**: one pinned relay, one device. `mullvadEndpoint` is the
   authoritative relay; it is currently `us-sea-wg-001` (`138.199.43.91`).
-  Changing it is a one-line edit; rotate the key when changing locations for
-  privacy. A relay can stay *up* and still stop forwarding — `ca-van-wg-201`
-  did exactly that with a healthy handshake — so `wg0-watchdog` probes
-  `ping -I wg0 1.1.1.1` rather than the handshake age alone. Treat a watchdog
-  alert as "pick another relay", not "wait it out".
-  `tailscaled` runs `--netfilter-mode=off`: the Vault owns all forwarding.
+  The tunnel uses the account's IPv4 (`10.68.169.78/32`) and IPv6
+  (`fc00:bbbb:bbbb:bb01::5:a94d/128`) addresses with `0.0.0.0/0, ::/0`
+  allowed; exit-node IPv6 is NAT66ed onto the tunnel address, while the
+  Vault's own IPv6 uses a main-table default via `wg0`. Changing location is a
+  one-line edit; rotate the key when changing locations for privacy. A relay
+  can stay *up* and still stop forwarding — `ca-van-wg-201` did exactly that
+  with a healthy handshake — so `wg0-watchdog` probes both
+  `ping -I wg0 1.1.1.1` and `ping -6 -I wg0 2606:4700:4700::1111` rather than
+  the handshake age alone. Treat a watchdog alert as "pick another relay", not
+  "wait it out". `tailscaled` runs `--netfilter-mode=off`: the Vault owns all
+  forwarding.
 - **App-only features**: DAITA, multihop, quantum-resistant tunnels and
   obfuscation are userspace-client features and are not available here.

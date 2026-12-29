@@ -341,6 +341,9 @@ in {
               IncomingInterface = "tailscale0";
               Table = 100;
               Priority = tailscaleRulePriority;
+              # networkd defaults RoutingPolicyRule to IPv4; both families
+              # from the tailnet must reach table 100 (exit-node IPv4/IPv6).
+              Family = "both";
             }
           ];
         };
