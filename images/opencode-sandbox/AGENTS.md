@@ -111,8 +111,14 @@ So the handoff is a patch submission, not a push and not a patch directory. Do t
 4. The validator applies the patch to a clean worktree, enforces the shared allowlist, and
    scans the applied tree, the commit message, and the PR body. A verified bundle then goes to
    the publisher, which pushes `refs/heads/agent/<uid>/<slug>` and opens a **draft PR**. You
-   never see a push credential; the draft PR appears without you.
-5. Tell the operator what you changed and why in your final message.
+   never see a push credential; the draft PR appears without you. After a successful
+   submission, read `pr.url` for the opened draft PR from
+   `GET /v1/repos/<repo>/prs/<slug>/checks` so you can link it. Never invent or guess a PR
+   URL; if the checks request returns `pr-not-found` immediately after submission, retry it
+   once and otherwise report the repo and slug instead.
+5. Tell the operator what you changed and why in your final message, and **link the draft PR
+   you opened for the change** using its `pr.url` (including the PR number when available).
+   If you updated an existing PR, link that same PR and include its current CI status.
 
 ## Check CI and update your draft PR
 
