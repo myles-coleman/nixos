@@ -175,6 +175,11 @@ in {
 
       "opencode/opencode.json".text = builtins.toJSON {
         "$schema" = "https://opencode.ai/config.json";
+        # New TUI/build sessions use the Go-included model. The bare
+        # `opencode/...` provider is balance-billed per token, while
+        # `opencode-go/...` draws on the $10/month Go plan allowance (agents
+        # already pin this model).
+        model = "opencode-go/deepseek-v4.1-flash";
         plugins = [
           {
             # Absolute, not "./plugins/...": a configured plugin path resolves
