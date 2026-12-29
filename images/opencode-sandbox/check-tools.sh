@@ -24,7 +24,7 @@ KUSTOMIZE_VERSION="${KUSTOMIZE_VERSION:-5.8.1}"
 HELM_VERSION="${HELM_VERSION:-4.3.1}"
 KUBECONFORM_VERSION="${KUBECONFORM_VERSION:-0.8.0}"
 YAMLLINT_VERSION="${YAMLLINT_VERSION:-1.38.0}"
-OPENCODE_VERSION="${OPENCODE_VERSION:-2.4.3}"
+OPENCODE_VERSION="${OPENCODE_VERSION:-2.6.7}"
 
 checked=0
 failed=0
@@ -80,7 +80,7 @@ expect kustomize "$KUSTOMIZE_VERSION" "$(kustomize_version)"
 expect helm "$HELM_VERSION" "$(helm_version)"
 expect kubeconform "$KUBECONFORM_VERSION" "$(kubeconform_version)"
 expect yamllint "$YAMLLINT_VERSION" "$(yamllint --version 2>/dev/null | last_field)"
-# `opencode --version` prints "opencode v2.4.3", so strip the program name
+# `opencode --version` prints "opencode v2.6.7", so strip the program name
 # rather than comparing the whole line. A `+<rev>` build suffix (as the flake
 # build carries) is not part of the release identity, so strip that too.
 expect opencode "v${OPENCODE_VERSION}" \

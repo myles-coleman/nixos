@@ -51,7 +51,7 @@ got="$(matrix workflow_dispatch '')"
 pass "$n" "an empty dispatch input yields an empty matrix"
 
 n=$((n + 1))
-[ "$("$SCRIPT" tag opencode-sandbox)" = "2.4.3" ] || fail "$n" "the sandbox tag is pinned"
+[ "$("$SCRIPT" tag opencode-sandbox)" = "2.6.7" ] || fail "$n" "the sandbox tag is pinned"
 pass "$n" "the sandbox tag is pinned"
 
 n=$((n + 1))

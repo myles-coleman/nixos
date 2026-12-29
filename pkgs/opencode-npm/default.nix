@@ -9,9 +9,9 @@ stdenv.mkDerivation (finalAttrs: {
 
   # The v2 line is published as the npm package `@opencode/cli`, whose
   # per-platform executable arrives in `@opencode/cli-linux-x64`. This installs
-  # that executable directly: it is the same artifact the sandbox image
-  # (`images/opencode-sandbox/Dockerfile`) installs, so the workstation and the
-  # sandbox cannot drift.
+  # that executable directly for the desktop; the sandbox image
+  # (`images/opencode-sandbox/Dockerfile`) installs the same npm artifact at its
+  # own pinned version (2.6.7) independently of this desktop pin.
   #
   # A source build is deliberately not used. Upstream's `node_modules`
   # fixed-output hash is calibrated against a single bun version and fails with a
