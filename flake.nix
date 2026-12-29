@@ -41,7 +41,7 @@
     import-tree.url = "github:denful/import-tree";
     # Pinned to a commit: microvm.nix has had no tagged release since v0.5.0.
     microvm = {
-      url = "github:microvm-nix/microvm.nix/430a46d03ef15f1b8b715fafa85f21847960b783";
+      url = "github:microvm-nix/microvm.nix/2439516f8a0021296b2ffc10d5cd67f984263ae8";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
