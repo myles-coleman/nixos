@@ -18,8 +18,9 @@
         verbosity = 1;
         num-threads = 2; # Match i5-7200U's 2 cores
 
-        # IPv6 is actively blackholed on the Vault; make sure Unbound never
-        # tries to resolve over it.
+        # The Vault's resolver and LAN segments stay IPv4-only. Exit-node IPv6
+        # is forwarded at L3, but Unbound keeps using Mullvad's IPv4 resolver
+        # (10.64.0.1) over wg0; never make it try IPv6 transport.
         do-ip6 = false;
 
         # Security hardening

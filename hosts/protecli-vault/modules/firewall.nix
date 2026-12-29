@@ -134,6 +134,13 @@ in {
         iifname "${mgmt}" accept comment "management to anywhere (break-glass)"
         iifname != "${mgmt}" ip daddr ${config.vault.mgmtSubnet} drop comment "segments and tailnet cannot reach management"
 
+        # ── IPv6: only the tailnet exit-node path ────────────────────
+        # LAN segments stay IPv4-only; the only IPv6 forwarding is tailnet
+        # exit-node traffic (and its replies) across tailscale0 <-> wg0.
+        iifname "tailscale0" oifname "wg0" meta nfproto ipv6 accept comment "tailnet exit-node IPv6 to Mullvad"
+        iifname "wg0" oifname "tailscale0" meta nfproto ipv6 accept comment "Mullvad IPv6 replies to tailnet clients"
+        meta nfproto ipv6 drop comment "IPv6 blackholed outside the tailnet exit path"
+
         # ── The allow matrix ─────────────────────────────────────────
         # Everything not listed here stays denied by the policy drop.
         # gaming -> AI inference only.
@@ -188,9 +195,6 @@ in {
         # that goes through wg0 above. There is exactly one such rule.
         iifname "tailscale0" oifname "${wan}" drop comment "HARD KILL SWITCH: no tailnet WAN fallback"
 
-        # IPv6 is actively blackholed, not merely ignored.
-        meta nfproto ipv6 drop comment "IPv6 blackholed"
-
         # CGNAT anti-spoof for forwarded traffic.
         iifname != "tailscale0" ip saddr 100.64.0.0/10 drop comment "CGNAT anti-spoof"
 
@@ -218,7 +222,7 @@ in {
     table ip nat {
       chain postrouting {
         type nat hook postrouting priority 100; policy accept;
-        oifname "wg0" masquerade comment "NAT exit-node clients into the Mullvad tunnel"
+        oifname "wg0" masquerade comment "NAT44 exit-node clients into the Mullvad tunnel"
         oifname "tailscale0" masquerade comment "SNAT LAN traffic leaving via the tailnet"
         # Tailnet -> segment traffic is SNATed to that segment's gateway before
         # it reaches the host. Tailscale's own netfilter mode installs exactly
@@ -234,11 +238,24 @@ in {
       }
     }
 
+    table ip6 nat {
+      chain postrouting {
+        type nat hook postrouting priority 100; policy accept;
+        # Tailnet clients arrive with fd7a:... sources; Mullvad expects its
+        # assigned fc00:... tunnel address on wg0.
+        oifname "wg0" masquerade comment "NAT66 exit-node clients into the Mullvad tunnel"
+      }
+    }
+
     table inet mss {
       chain forward {
         type filter hook forward priority mangle; policy accept;
-        oifname "wg0" tcp flags syn tcp option maxseg size set 1360 comment "MSS clamp for Mullvad tunnel"
-        oifname "tailscale0" tcp flags syn tcp option maxseg size set 1380 comment "MSS clamp for tailnet"
+        # Tailscale's interface MTU is 1280, so the end-to-end exit path is
+        # 1280 bytes: clamp the MSS to 1220 both ways. The old 1360 on wg0
+        # rewrote the client's advertised receive MSS above the tailnet path
+        # MTU, so internet servers sent segments Vault had to drop.
+        oifname "wg0" tcp flags syn tcp option maxseg size set 1220 comment "MSS clamp for Mullvad exit path (tailscale0 MTU 1280)"
+        oifname "tailscale0" tcp flags syn tcp option maxseg size set 1220 comment "MSS clamp for tailnet path (MTU 1280)"
       }
     }
   '';
