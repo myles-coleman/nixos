@@ -63,11 +63,17 @@
   # persistent storage because the guest root does not survive a restart.
   runscConfig = ''
     log_path = "/var/lib/runsc-logs/%ID%/shim.log"
-    log_level = "debug"
+    # Warning keeps shim.log from growing with the per-second stats RPC while
+    # errors still land there; runsc's own lifecycle debug logs are separate.
+    log_level = "warning"
 
     [runsc_config]
       platform = "systrap"
       debug = "true"
+      # `events --stats` is invoked by kubelet about once a second; logging its
+      # argv and debug output fills the volume (2.5 MiB per container in 3
+      # minutes observed). Keep the one-shot lifecycle commands' debug logs.
+      debug-command = "!events"
       debug-log = "/var/lib/runsc-logs/%ID%/gvisor.%COMMAND%.log"
       panic-log = "/var/lib/runsc-logs/%ID%/panic.%COMMAND%.log"
   '';
@@ -230,6 +236,14 @@ in {
       # The runsc logs persisted under /var/lib/runsc-logs below are the
       # intended source for sampled gVisor telemetry. They are not ingested yet;
       # retrieving them is an operator step until a filelog DaemonSet lands.
+      #
+      # The debug logs grow unboundedly (gVisor writes them for every command),
+      # so logrotate caps each file below `maxsize` with `copytruncate`: gVisor
+      # keeps the log file descriptor open, and copytruncate preserves it while
+      # reclaiming space. NixOS runs logrotate hourly, so a single file cannot
+      # exceed maxsize by more than an hour of writes. Rotated copies stay only
+      # for the current container's lifetime because `k3s.preStart` wipes the
+      # volume on boot.
 
       # ── inbound firewall (spec 21, Unit 3) ─────────────────────────────────
       # `k3s-common` disables the firewall for every cluster node. This guest
@@ -297,6 +311,19 @@ in {
         "d /var/lib/runsc-logs 0700 root root -"
       ];
 
+      # Bound the gVisor debug logs on the persistent /var/lib/runsc-logs
+      # volume (see the telemetry note above). logrotate's NixOS service runs
+      # hourly; maxsize caps each file with copytruncate so the open fds held
+      # by runsc stay valid.
+      services.logrotate.settings."/var/lib/runsc-logs/*/*.log" = {
+        copytruncate = true;
+        maxsize = "32M";
+        rotate = 2;
+        missingok = true;
+        notifempty = true;
+        su = "root root";
+      };
+
       # Declarative shim/gVisor flags. `environment.etc` (not tmpfiles) because
       # this lives under NixOS-managed /etc; ConfigPath in the containerd template
       # points here.
@@ -315,6 +342,12 @@ in {
       systemd.services.k3s.preStart = lib.mkAfter ''
         install -D -m 0644 ${containerdTemplate} \
           /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl
+
+        # The volume is persistent but the guest's containers are not: nothing
+        # from a previous boot is still running. Clearing stale gVisor logs here
+        # guarantees a full volume cannot block pod startup after a reboot (a
+        # full /var/lib/runsc-logs did exactly that on 2026-12-30).
+        rm -rf -- /var/lib/runsc-logs/*
       '';
 
       # ── operator access: tailnet-only, never a NodePort/IngressRoute ─────────      # `tailscale serve` on this (pinned) node proxies the tailnet to the sandbox
