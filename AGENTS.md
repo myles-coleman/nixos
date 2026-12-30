@@ -88,7 +88,11 @@ diagnosis that would name a signal sender was never needed, since nothing failed
 The node can explain a future failure. The gVisor containerd handler carries
 `pod_annotations = ["dev.gvisor.*"]` and an `options`/`ConfigPath` pointing at
 `/etc/containerd/runsc-gvisor.toml`, so `runsc` writes a real debug log to
-`/var/lib/runsc-logs/<container-id>/` on a persistent guest volume. Before spec 22 the
+`/var/lib/runsc-logs/<container-id>/` on a persistent guest volume. That volume
+is bounded: `events --stats` is excluded from runsc debug logging, shim logging
+is at warning level, `logrotate` copytruncates each log above 32 MiB hourly, and
+`k3s.preStart` clears stale container directories on boot (the volume filled
+and blocked pod startup on 2026-12-30 before these safeguards). Before spec 22 the
 handler had no `options` block at all, so `debug` went to `io.Discard` — which is why the
 earlier attempts produced no log. Two traps are recorded in `sandbox-node.nix`: the containerd
 template must be installed by `k3s.preStart` (tmpfiles `C`/`C+` will not replace it on the
