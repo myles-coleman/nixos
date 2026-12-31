@@ -249,6 +249,13 @@ in {
           ];
           enabled = true;
         };
+        # pcprice.watch used-PC-part prices over Streamable HTTP. The server is
+        # read-only and unauthenticated, so disable OAuth auto-detection.
+        mcp.servers.pcprice = {
+          type = "remote";
+          url = "https://www.pcprice.watch/check/mcp";
+          oauth = false;
+        };
         # The built-in websearch queries a hosted Exa/Parallel backend and sends
         # the query verbatim. Leaving it enabled would mean the model sometimes
         # bypasses sanitization, so it is disabled in favour of mcp.searxng.
